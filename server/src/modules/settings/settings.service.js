@@ -36,8 +36,6 @@ const FIELDS = {
   forcePasswordChange: ['force_password_change', (value) => v.bool(value, 'Force a password change')],
   customXp: ['custom_xp', (value) => v.bool(value, 'Custom XP')],
   xpMax: ['xp_max', (value) => whole(value, 'Most XP at once', 1, 1000)],
-  autoCheck: ['auto_check', (value) => v.bool(value, 'Auto-check')],
-  autoXp: ['auto_xp', (value) => v.bool(value, 'Give XP when the auto-check passes')],
 };
 
 export function settingsService(db) {

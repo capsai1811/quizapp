@@ -18,6 +18,26 @@ export const EXTRA_MARKS_MAX = 100;
 const LONGEST = 12 * HOUR;
 const wholeNow = () => new Date(Math.floor(Date.now() / 1000) * 1000);
 const later = (a, b) => (b && b > a ? b : a);
+const ROLL_MS = 10 * 60_000;
+
+/**
+ * Board badges, earned by sending only: first to send, finished all, speedster (finished first) and on a
+ * roll (3 problems within 10 minutes). `rows` are ranked; `sent` is every problem's work still counted.
+ * shortcut: a problem sent again keeps only its latest time, so "first to send" and "on a roll" go by the
+ * latest sending of each problem; keep a history of sendings if that ever matters.
+ */
+export function awardBadges(rows, sent, problems) {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const first = sent.reduce((a, w) => (!a || w.sentAt < a.sentAt ? w : a), null);
+  if (first) byId.get(first.userId).badges.push('first');
+  const finished = rows.filter((r) => problems && r.sent >= problems);
+  for (const r of finished) r.badges.push('finish');
+  if (finished.length) finished[0].badges.push('speed');
+  for (const r of rows) {
+    const times = sent.filter((w) => w.userId === r.id).map((w) => w.sentAt.getTime()).sort((a, b) => a - b);
+    if (times.some((t, i) => i >= 2 && t - times[i - 2] <= ROLL_MS)) r.badges.push('roll');
+  }
+}
 
 /** A lab's problems as faculty typed them. Existing ones keep their id. */
 function readProblems(value) {
@@ -306,7 +326,10 @@ export function labsService({ db, model, store }) {
       await db.execute("UPDATE lab_works SET status = 'back', marks = NULL, reason = ?, checked_by = ?, checked_at = UTC_TIMESTAMP() WHERE id = ?", [reason, by, workId]);
     },
 
-    /** The projector board: problems sent (never marks), first to reach that many first. */
+    /**
+     * The projector board: problems sent (never marks), first to reach that many first. For each student
+     * also what each problem is at (sent, back or not yet; a mark counts as sent) and the badges earned.
+     */
     async board(id) {
       const lab = await labOr404(id);
       const [problems, students, works] = await Promise.all([model.problems([id]), model.students(id), model.works({ labIds: [id] })]);
@@ -316,8 +339,13 @@ export function labsService({ db, model, store }) {
       const people = new Map(students.map((s) => [s.id, s]));
       const rows = students.map((s) => {
         const row = byUser.get(s.id);
-        return { id: s.id, ...shown(s), sent: row?.sent ?? 0, lastAt: row?.lastAt ?? null };
+        const steps = problems.map((p) => {
+          const status = row?.problems[p.id]?.status;
+          return status === 'back' ? 'back' : status ? 'sent' : 'none';
+        });
+        return { id: s.id, ...shown(s), regId: s.regId, sent: row?.sent ?? 0, lastAt: row?.lastAt ?? null, steps, badges: [] };
       }).sort((a, b) => b.sent - a.sent || (a.lastAt ?? Infinity) - (b.lastAt ?? Infinity) || a.name.localeCompare(b.name));
+      awardBadges(rows, works.filter((w) => w.problemId !== null && w.status !== 'back' && people.has(w.userId)), problems.length);
       const lastClose = students.reduce((close, s) => later(close, s.ownClose), lab.closesAt);
       const feed = works.filter((w) => w.problemId !== null && w.status !== 'back' && people.has(w.userId)).slice(-8).reverse().map((w) => ({
         ...shown(people.get(w.userId)), problem: position.get(w.problemId), at: w.sentAt,

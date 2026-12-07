@@ -5,7 +5,7 @@ import { WITH_LEAD } from './stage.js';
 const PROBLEM = `p.id, p.platform, p.problem_key AS problemKey, p.title, p.url, p.description, p.tests, p.created_at AS createdAt,
   p.topic_id AS topicId, (SELECT ct.name FROM coding_topics ct WHERE ct.id = p.topic_id) AS topic`;
 const LIVE_STUDENT = "u.role = 'student' AND u.deleted_at IS NULL AND u.active = 1";
-const SOLVE = 's.status, s.late, s.proof_url AS proofUrl, s.note, s.reason, s.solved_at AS solvedAt, s.sent_at AS sentAt';
+const SOLVE = 's.status, s.late, s.proof_url AS proofUrl, s.note, s.reason, s.solved_at AS solvedAt, s.sent_at AS sentAt, s.tries, s.check_result AS checkResult, s.check_note AS checkNote, s.check_detail AS checkDetail';
 const DUE = "DATE_FORMAT(a.due_on, '%Y-%m-%d') AS due";
 
 export function codingModel(db) {

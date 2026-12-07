@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { createCodeforces } from '../src/modules/coding/codeforces.js';
 import { codeKey, examplesIn, judge, readTests, testsOf } from '../src/modules/coding/autocheck.js';
-import { codeforcesKey, handle, readProblemLink, solvedFrom } from '../src/modules/coding/rules.js';
+import { codeforcesKey, handle, isLate, readProblemLink, solvedFrom } from '../src/modules/coding/rules.js';
 import { addUser, post, setup, signedIn } from './helpers.js';
 
 let app;
 let db;
 let shotDir;
+let zone;
 let faculty;
 const ids = {};
 const agents = {};
@@ -42,6 +44,38 @@ const rest = () => db.execute('UPDATE coding_handles SET checked_at = NULL');
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const png = (words, size = 0) => ({ data: Buffer.concat([PNG, Buffer.from(words), Buffer.alloc(size)]).toString('base64') });
 const send = (regId, id, body) => post(agents[regId], `/api/practice/problems/${id}/solved`, body);
+/*
+ * What the old screenshot upload left behind. The upload is gone, so these rows are written straight into the
+ * database the way it wrote them: they still have to be reviewed, decided, kept and paid out as before.
+ */
+const legacy = async (regId, problemId, { pictures, note = null, url = null }) => {
+  const userId = ids[regId];
+  const [[had]] = await db.execute('SELECT status FROM coding_solves WHERE problem_id = ? AND user_id = ?', [problemId, userId]);
+  if (had?.status === 'solved') return { status: 409, body: { message: 'This one is already confirmed' } };
+  const [[due]] = await db.execute("SELECT DATE_FORMAT(due_on, '%Y-%m-%d') AS due FROM coding_assignments WHERE problem_id = ? AND user_id = ?", [problemId, userId]);
+  const late = isLate(due?.due ?? null, new Date(), zone) ? 1 : 0;
+  const at = new Date(Math.floor(Date.now() / 1000) * 1000);
+  await db.execute(
+    `INSERT INTO coding_solves (problem_id, user_id, status, proof_url, note, sent_at, late) VALUES (?, ?, 'waiting', ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE status = 'waiting', proof_url = ?, note = ?, sent_at = ?, late = ?, reason = NULL, solved_at = NULL,
+                             decided_by = NULL, decided_at = NULL, faculty_only = 0, lead_checked_by = NULL, lead_checked_at = NULL`,
+    [problemId, userId, url, note, at, late, url, note, at, late],
+  );
+  const [old] = await db.execute('SELECT stored_name AS name FROM coding_shots WHERE problem_id = ? AND user_id = ?', [problemId, userId]);
+  await db.execute('DELETE FROM coding_shots WHERE problem_id = ? AND user_id = ?', [problemId, userId]);
+  mkdirSync(shotDir, { recursive: true });
+  for (const [position, picture] of pictures.entries()) {
+    const data = Buffer.from(picture.data, 'base64');
+    const name = `${problemId}-${userId}-${randomBytes(9).toString('hex')}.png`;
+    writeFileSync(join(shotDir, name), data);
+    await db.execute(
+      'INSERT INTO coding_shots (problem_id, user_id, position, stored_name, mime, bytes, file_hash, source_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [problemId, userId, position, name, 'image/png', data.length, createHash('sha256').update(data).digest('hex'), picture.source ?? null],
+    );
+  }
+  for (const { name } of old) if (name) { try { unlinkSync(join(shotDir, name)); } catch { /* already gone */ } }
+  return { status: 200, body: await practice(regId) };
+};
 const review = async (view = 'waiting') => (await faculty.get(`/api/coding/review?view=${view}`)).body;
 const leadReview = async (regId, view = 'waiting') => (await agents[regId].get(`/api/practice/team/review?view=${view}`)).body;
 const decide = (id, userId, body) => post(faculty, `/api/coding/problems/${id}/solves/${userId}`, body);
@@ -52,6 +86,7 @@ before(async () => {
   const made = await setup('quiz_coding_test');
   ({ db } = made);
   shotDir = join(made.config.fileDir, 'coding');
+  zone = made.config.timeZone;
   app = createApp({ config: made.config, db, codeforces });
   await addUser(db, { regId: 'FAC001', role: 'faculty' });
   for (const regId of STUDENTS) ids[regId] = await addUser(db, { regId });
@@ -257,7 +292,7 @@ describe('Codeforces', () => {
   });
 
   test('a solve cannot be claimed by hand on Codeforces', async () => {
-    const res = await send('STU002', problems.words, { pictures: [png('cf')] });
+    const res = await legacy('STU002', problems.words, { pictures: [png('cf')] });
     assert.equal(res.status, 409);
   });
 });
@@ -266,19 +301,20 @@ describe('screenshot proof', () => {
   const leadDecide = (regId, userId, ok, reason, sentAt) => post(agents[regId], '/api/practice/team/decide', { problemId: problems.two, userId, ok, reason, sentAt });
   let firstShot;
 
-  test('only pictures are taken, and only for a problem assigned to the student', async () => {
-    for (const body of [{}, { pictures: [] }, { pictures: [{ data: Buffer.from('<svg onload=alert(1)></svg>').toString('base64') }] },
-      { pictures: [png('a'), png('b'), png('c'), png('d')] }, { pictures: [png('big', 600 * 1024)] }, { pictures: [png('x')], url: 'javascript:1' }]) {
-      assert.equal((await send('STU002', problems.two, body)).status, 400, JSON.stringify(body).slice(0, 80));
+  test('no new screenshots are taken: a problem with no tests is not open, and one with tests takes code only', async () => {
+    for (const body of [{}, { code: 'print(1)' }, { pictures: [png('a')], note: 'Hash map', url: 'https://leetcode.com/problems/two-sum/' }]) {
+      const res = await send('STU002', problems.two, body);
+      assert.equal(res.status, 409, JSON.stringify(body).slice(0, 80));
+      assert.match(res.body.message, /Not open for submitting yet/);
     }
-    assert.equal((await send('STU002', problems.two, { pictures: [png('huge', 3 * 1024 * 1024)] })).status, 413);
-    assert.equal((await send('STU003', problems.melon, { pictures: [png('x')] })).status, 404);
-    assert.equal((await post(faculty, `/api/practice/problems/${problems.two}/solved`, { pictures: [png('x')] })).status, 403);
+    assert.equal((await send('STU003', problems.melon, { code: 'print(1)' })).status, 404, 'not assigned');
+    assert.equal((await post(faculty, `/api/practice/problems/${problems.two}/solved`, { code: 'print(1)' })).status, 403);
     assert.equal(stored(), 0, 'nothing refused is kept');
+    assert.equal((await db.query('SELECT COUNT(*) AS n FROM coding_solves WHERE problem_id = ?', [problems.two]))[0][0].n, 0);
   });
 
   test('pictures are sent, replaced, and seen only by the sender, their lead and faculty', async () => {
-    const res = await send('STU002', problems.two, { pictures: [png('first'), png('second')], note: 'Hash map' });
+    const res = await legacy('STU002', problems.two, { pictures: [png('first'), png('second')], note: 'Hash map' });
     assert.equal(res.status, 200, res.text);
     const mine = item(res.body, problems.two);
     assert.deepEqual([mine.status, mine.shots.length], ['waiting', 2]);
@@ -295,7 +331,7 @@ describe('screenshot proof', () => {
     assert.equal((await agents.STU002.get('/api/practice/shots/999999')).status, 404);
     assert.equal((await agents.STU002.get('/api/practice/team/review')).status, 403, 'not a lead');
 
-    const again = await send('STU002', problems.two, { pictures: [png('third')] });
+    const again = await legacy('STU002', problems.two, { pictures: [png('third')] });
     assert.equal(item(again.body, problems.two).shots.length, 1);
     assert.equal(stored(), 1, 'the replaced files are gone');
     assert.equal((await agents.STU002.get(`/api/practice/shots/${firstShot}`)).status, 404);
@@ -334,7 +370,7 @@ describe('screenshot proof', () => {
     assert.deepEqual([back.status, back.stage, back.reason], ['rejected', null, 'The result is cut off']);
     assert.equal((await leadReview('STU001', 'rejected')).items.length, 1);
 
-    await send('STU002', problems.two, { pictures: [png('whole')] });
+    await legacy('STU002', problems.two, { pictures: [png('whole')] });
     const sentAt = (await leadReview('STU001')).items[0].sentAt;
     assert.equal((await leadDecide('STU001', ids.STU002, true, undefined, sentAt)).status, 200);
     assert.equal(await xpOf('STU002'), xp, 'the lead gives no XP');
@@ -352,7 +388,7 @@ describe('screenshot proof', () => {
     assert.equal((await decide(problems.two, ids.STU002, { ok: true })).status, 204);
     const done = item(await practice('STU002'), problems.two);
     assert.deepEqual([done.status, done.earned, await xpOf('STU002')], ['solved', 15, xp + 15]);
-    assert.equal((await send('STU002', problems.two, { pictures: [png('later')] })).status, 409);
+    assert.equal((await legacy('STU002', problems.two, { pictures: [png('later')] })).status, 409);
     assert.equal(stored(), 1, 'a refused send leaves no file');
     const [row] = (await review('confirmed')).items;
     assert.deepEqual([row.userId, row.decidedBy, row.decidedByLead, row.checkedBy], [ids.STU002, 'Test FAC001', false, 'Test STU001']);
@@ -376,7 +412,7 @@ describe('screenshot proof', () => {
   test('new pictures go back to the lead, faculty need not wait, and a team without a lead goes to faculty', async () => {
     await undo(problems.two, ids.STU002);
     await decide(problems.two, ids.STU002, { ok: false, reason: 'Again' });
-    await send('STU002', problems.two, { pictures: [png('again')] });
+    await legacy('STU002', problems.two, { pictures: [png('again')] });
     assert.equal(item(await practice('STU002'), problems.two).stage, 'lead', 'the earlier pass does not carry over');
 
     await db.execute('UPDATE teams SET lead_id = NULL WHERE id = ?', [orbit]);
@@ -394,9 +430,9 @@ describe('screenshot proof', () => {
 
   test('a very same file from two students is flagged, and a lead is not told outside names', async () => {
     const source = 'a'.repeat(64);
-    await send('STU001', problems.two, { pictures: [{ ...png('copied'), source }] });
-    await send('STU004', problems.two, { pictures: [png('copied')] });
-    await send('STU003', problems.two, { pictures: [{ ...png('shrunk differently'), source }] });
+    await legacy('STU001', problems.two, { pictures: [{ ...png('copied'), source }] });
+    await legacy('STU004', problems.two, { pictures: [png('copied')] });
+    await legacy('STU003', problems.two, { pictures: [{ ...png('shrunk differently'), source }] });
     const rows = (await review()).items;
     const same = (regId) => rows.find((row) => row.userId === ids[regId]).same.sort();
     assert.deepEqual(same('STU001'), ['Test STU003', 'Test STU004']);
@@ -407,14 +443,14 @@ describe('screenshot proof', () => {
     assert.equal((await leadDecide('STU001', ids.STU001, true)).status, 403, 'not their own');
     assert.ok(!(await leadReview('STU001')).items.some((row) => row.userId === ids.STU001));
     // A lead sees a copy from outside the team without the name.
-    await send('STU002', problems.two, { pictures: [png('copied')] });
-    assert.equal((await send('STU002', problems.two, { pictures: [png('copied')] })).status, 409, 'already confirmed');
+    await legacy('STU002', problems.two, { pictures: [png('copied')] });
+    assert.equal((await legacy('STU002', problems.two, { pictures: [png('copied')] })).status, 409, 'already confirmed');
     await decide(problems.two, ids.STU001, { ok: false, reason: 'Copied' });
     await decide(problems.two, ids.STU003, { ok: false, reason: 'Copied' });
     await decide(problems.two, ids.STU004, { ok: true });
     await undo(problems.two, ids.STU002);
     await decide(problems.two, ids.STU002, { ok: false, reason: 'Send it again' });
-    await send('STU002', problems.two, { pictures: [png('copied')] });
+    await legacy('STU002', problems.two, { pictures: [png('copied')] });
     const [seen] = (await leadReview('STU001')).items;
     assert.deepEqual(seen.same.sort(), ['Test STU001', 'another student']);
     await decide(problems.two, ids.STU002, { ok: true });
@@ -497,7 +533,7 @@ describe('screenshot proof', () => {
     assert.equal((await practice('STU004')).items.some((r) => r.id === shared.id), false);
 
     // No longer new once something is sent, or after a week.
-    assert.equal((await send('STU002', shared.id, { pictures: [png('even')] })).status, 200);
+    assert.equal((await legacy('STU002', shared.id, { pictures: [png('even')] })).status, 200);
     assert.equal(item(await practice('STU002'), shared.id).isNew, false);
     await db.execute('UPDATE coding_assignments SET created_at = UTC_TIMESTAMP() - INTERVAL 8 DAY WHERE problem_id = ?', [first.id]);
     assert.equal(item(await practice('STU002'), first.id).isNew, false);
@@ -541,8 +577,8 @@ describe('screenshot proof', () => {
     const mine = item(await practice('STU002'), made.id);
     assert.deepEqual([mine.due, mine.overdue, mine.late], ['2020-01-02', true, false]);
     const xp = await xpOf('STU002');
-    assert.equal((await send('STU002', made.id, { pictures: [png('after time')] })).status, 200);
-    assert.equal((await send('STU003', made.id, { pictures: [png('in time')] })).status, 200);
+    assert.equal((await legacy('STU002', made.id, { pictures: [png('after time')] })).status, 200);
+    assert.equal((await legacy('STU003', made.id, { pictures: [png('in time')] })).status, 200);
     const sentLate = item(await practice('STU002'), made.id);
     assert.deepEqual([sentLate.status, sentLate.stage, sentLate.late, sentLate.overdue], ['waiting', 'late', true, false]);
     assert.equal(item(await practice('STU003'), made.id).stage, 'faculty');
@@ -639,7 +675,7 @@ describe('screenshot proof', () => {
     const [one, two] = [await make('Extend one'), await make('Extend two')];
     for (const made of [one, two]) await assign(made.id, { to: 'students', studentIds: [ids.STU002, ids.STU003], due: '2020-01-01' });
     for (const regId of ['STU002', 'STU003']) {
-      for (const made of [one, two]) assert.equal((await send(regId, made.id, { pictures: [png(`${regId}${made.id}`)] })).status, 200);
+      for (const made of [one, two]) assert.equal((await legacy(regId, made.id, { pictures: [png(`${regId}${made.id}`)] })).status, 200);
     }
     const lateList = async () => (await faculty.get('/api/coding/review?late=1&view=waiting')).body.items.filter((r) => [one.id, two.id].includes(r.problemId));
     assert.equal((await lateList()).length, 4);
@@ -663,7 +699,7 @@ describe('screenshot proof', () => {
     const topic = (await post(faculty, '/api/coding/topics', { name: 'Filter topic' })).body;
     const made = (await post(faculty, '/api/coding/problems', { title: 'Filter Alpha', description: 'Print 1', topicId: topic.id })).body;
     await assign(made.id, { to: 'students', studentIds: [ids.STU002, ids.STU003] });
-    for (const regId of ['STU002', 'STU003']) assert.equal((await send(regId, made.id, { pictures: [png('filter copy')] })).status, 200);
+    for (const regId of ['STU002', 'STU003']) assert.equal((await legacy(regId, made.id, { pictures: [png('filter copy')] })).status, 200);
     const list = async (query) => {
       const res = await faculty.get(`/api/coding/review?view=waiting&${query}`);
       assert.equal(res.status, 200, query);
@@ -736,7 +772,7 @@ describe('screenshot proof', () => {
     await assign(made.body.id, { to: 'students', studentIds: [ids.STU002] });
     assert.equal(item(await practice('STU002'), made.body.id).description, 'Read a number.\nPrint Even or Odd.');
     const xp = await xpOf('STU002');
-    assert.equal((await send('STU002', made.body.id, { pictures: [png('parity')] })).status, 200);
+    assert.equal((await legacy('STU002', made.body.id, { pictures: [png('parity')] })).status, 200);
     await decide(made.body.id, ids.STU002, { ok: true });
     assert.equal(await xpOf('STU002'), xp + 15);
     // Removing it keeps the XP, and its file is cleared away.
@@ -786,47 +822,127 @@ describe('the auto-check and custom XP', () => {
     assert.equal(judge([{ out: '', error: 'SyntaxError: invalid syntax' }, { out: '', error: 'SyntaxError: invalid syntax' }], tests).result, 'error');
   });
 
-  test('pasted code is run on the tests, and the result is shown to faculty only', async () => {
-    const made = (await post(faculty, '/api/coding/problems', { title: 'Even or odd check', description: 'Print Even or Odd.', tests: [{ input: '7', output: 'Odd' }, { input: '4', output: 'Even' }, { input: '0', output: 'Even' }] })).body;
+  test('"(nothing is printed)" means no answer is printed, not those words', () => {
+    const tests = [{ input: '42', output: 'Lucky number' }, { input: '14', output: '(nothing is printed)' }];
+    const result = (first, second) => judge([{ out: first }, { out: second }], tests).result;
+    assert.equal(result('Lucky number\n', ''), 'pass', 'silent code is right');
+    assert.equal(result('Riya\n22CS045\nLucky number\n', 'Riya\n22CS045\n'), 'pass', 'a name and roll number may come first');
+    assert.equal(result('Riya\n22CS045\nLucky number\n', ''), 'pass', 'a name printed only with the answer');
+    assert.equal(result('Lucky number\n', 'Lucky number\n'), 'fail', 'printing it every time');
+    assert.equal(result('Lucky number\nLucky number\n', 'Lucky number\n'), 'fail', 'the answer is not a heading');
+    assert.equal(result('Lucky number\n', 'Not lucky\n'), 'fail', 'nothing else is expected either');
+    assert.equal(result('Lucky number\n', '(nothing is printed)\n'), 'fail');
+    const silent = judge([{ out: '' }, { out: '' }], tests);
+    assert.equal(silent.result, 'fail');
+    assert.deepEqual(silent.detail[1], { input: '14', want: '(nothing is printed)', got: '(nothing is printed)', ok: true });
+    assert.equal(judge([{ out: 'Lucky number\n' }, { out: '', error: 'ValueError' }], tests).result, 'fail');
+  });
+
+  test('the added test cases only fill problems that have none, and each set can be judged', async () => {
+    const sql = readFileSync(new URL('../src/db/migrations/018_hidden_tests.sql', import.meta.url), 'utf8').replace(/^--.*\n/gm, '');
+    const statements = sql.split(/;\r?\n/).map((part) => part.trim()).filter(Boolean);
+    assert.equal(statements.length, 80);
+    const guarded = /^UPDATE coding_problems SET tests = ('.*')\r?\n {2}WHERE platform = 'own' AND problem_key = 'own:[0-9a-f]{24}' AND tests IS NULL AND MD5\(description\) = '[0-9a-f]{32}'$/;
+    for (const statement of statements) {
+      assert.match(statement, guarded);
+      const [[row]] = await db.query(`SELECT ${statement.match(guarded)[1]} AS tests`);
+      const tests = readTests(JSON.parse(row.tests));
+      assert.ok(tests.some((t) => t.example) && tests.filter((t) => !t.example).length >= 3);
+    }
+  });
+
+  test('code alone is enough where it is run; students see only the tests marked as examples', async () => {
+    const made = (await post(faculty, '/api/coding/problems', { title: 'Code only check', description: 'Print Even or Odd.',
+      tests: [{ input: '7', output: 'Odd', example: true }, { input: '4', output: 'Even' }] })).body;
+    assert.deepEqual(made.tests.map((t) => t.example), [true, false]);
+    const plain = (await post(faculty, '/api/coding/problems', { title: 'No tests here', description: 'Anything.' })).body;
+    await assign(made.id, { to: 'students', studentIds: [ids.STU003] });
+    await assign(plain.id, { to: 'students', studentIds: [ids.STU003] });
+    const mine = item(await practice('STU003'), made.id);
+    assert.deepEqual(mine.examples, [{ input: '7', output: 'Odd' }], 'the hidden test is not sent');
+    assert.match((await send('STU003', made.id, { pictures: [png('only a picture')] })).body.message, /Write your code/);
+    assert.match((await send('STU003', plain.id, { code: EVEN_ODD })).body.message, /Not open for submitting yet/, 'a problem with no tests cannot be sent');
+    const sent = await send('STU003', made.id, { code: EVEN_ODD, pictures: [png('ignored')] });
+    assert.equal(sent.status, 200);
+    const judged = item(sent.body, made.id);
+    assert.deepEqual([judged.status, judged.tries, judged.result.kind], ['solved', 1, 'accepted'], 'judged before the answer comes back');
+    assert.deepEqual(judged.result.tests, [{ ok: true, example: true, input: '7', want: 'Odd', got: 'Odd' }, { ok: true, example: false }], 'a hidden test shows only that it passed');
+    const row = (await review('confirmed')).items.find((r) => r.problemId === made.id && r.regId === 'STU003');
+    assert.deepEqual([row.shots, row.check.result, row.code, row.byCheck], [[], 'pass', EVEN_ODD, true], 'code only: no screenshot is kept');
+  });
+
+  test('older screenshot proofs, their notes and XP are left as they were when code is sent', async () => {
+    const made = (await post(faculty, '/api/coding/problems', { title: 'Kept data check', description: 'Print Even or Odd.',
+      tests: [{ input: '7', output: 'Odd', example: true }, { input: '4', output: 'Even' }] })).body;
+    await assign(made.id, { to: 'students', studentIds: [ids.STU003, ids.STU004] });
+    const shots = (id) => db.query('SELECT stored_name AS name FROM coding_shots WHERE problem_id = ? AND user_id = ?', [made.id, id]).then(([rows]) => rows);
+    const solve = (id) => db.query('SELECT status, proof_url AS url, note FROM coding_solves WHERE problem_id = ? AND user_id = ?', [made.id, id]).then(([[row]]) => row);
+
+    // Sent as a picture before: still waiting for faculty, so code cannot be sent over it.
+    await legacy('STU003', made.id, { pictures: [png('old picture')], note: 'My note', url: 'https://example.com/mine' });
+    assert.match((await send('STU003', made.id, { code: EVEN_ODD })).body.message, /waiting for your faculty/);
+    // Sent back by faculty: the student sends code now, and the old picture, note and link stay on the row.
+    await decide(made.id, ids.STU003, { ok: false, reason: 'Send it again' });
+    const before = await shots(ids.STU003);
+    assert.equal(before.length, 1);
+    const xpBefore = await xpOf('STU003');
+    assert.equal((await send('STU003', made.id, { code: EVEN_ODD })).status, 200);
+    assert.deepEqual(await solve(ids.STU003), { status: 'solved', url: 'https://example.com/mine', note: 'My note' });
+    assert.deepEqual(await shots(ids.STU003), before, 'the old picture row is kept');
+    assert.ok(stored() >= 1);
+    assert.equal(await xpOf('STU003'), xpBefore + 15);
+
+    // Confirmed by faculty from a picture before: it stays confirmed, and sending code changes nothing and gives no more XP.
+    await legacy('STU004', made.id, { pictures: [png('older picture')] });
+    assert.equal((await decide(made.id, ids.STU004, { ok: true })).status, 204);
+    const xpDone = await xpOf('STU004');
+    const done = await solve(ids.STU004);
+    assert.equal((await send('STU004', made.id, { code: EVEN_ODD })).status, 409);
+    assert.deepEqual([await solve(ids.STU004), await xpOf('STU004')], [done, xpDone]);
+  });
+
+  test('Submit judges at once: every test passed gives the XP, anything else is sent back saying where', async () => {
+    const made = (await post(faculty, '/api/coding/problems', { title: 'Even or odd check', description: 'Print Even or Odd.',
+      tests: [{ input: '7', output: 'Odd', example: true }, { input: '4', output: 'Even' }, { input: '0', output: 'Even' }] })).body;
     assert.equal(made.tests.length, 3);
     assert.equal((await post(faculty, '/api/coding/problems', { title: 'Bad tests', description: 'x', tests: [{ input: '1' }] })).status, 400);
     await assign(made.id, { to: 'students', studentIds: [ids.STU003, ids.STU004] });
     const mine = item(await practice('STU003'), made.id);
-    assert.deepEqual([mine.codeCheck, mine.tests], [true, undefined], 'students see that it is checked, never the tests');
+    assert.deepEqual([mine.codeCheck, mine.tests, mine.result], [true, undefined, null], 'students see that it is checked, never the tests');
 
-    assert.equal((await send('STU003', made.id, { pictures: [png('even odd right')], code: EVEN_ODD })).status, 200);
-    assert.equal((await send('STU004', made.id, { pictures: [png('even odd wrong')], code: EVEN_ODD.replace('== 0', '== 1') })).status, 200);
-    await app.locals.checksDone();
-    const rows = (await review()).items.filter((row) => row.problemId === made.id);
-    const of = (regId) => rows.find((row) => row.regId === regId);
-    assert.deepEqual([of('STU003').check.result, of('STU003').check.note], ['pass', '3 of 3 tests passed']);
-    assert.deepEqual([of('STU004').check.result, of('STU004').check.tests.map((t) => t.ok)], ['fail', [false, false, false]]);
-    assert.equal(of('STU003').code, EVEN_ODD);
-    assert.deepEqual((await faculty.get('/api/coding/review?view=waiting&check=pass')).body.items.filter((row) => row.problemId === made.id).map((row) => row.regId), ['STU003']);
-    assert.equal((await faculty.get('/api/coding/review?view=waiting&check=maybe')).status, 400);
+    // Wrong on a hidden test: sent back, nothing waits for faculty, and the hidden test is not shown.
+    const wrong = item((await send('STU004', made.id, { code: EVEN_ODD.replace('% 2 == 0', '== 4'), pastes: 2, away: 3 })).body, made.id);
+    assert.deepEqual([wrong.status, wrong.reason, wrong.result.kind, wrong.result.at], ['rejected', 'Wrong answer on hidden test 3', 'wrong', 3]);
+    assert.deepEqual(wrong.result.tests[2], { ok: false, example: false });
+    assert.equal((await review()).items.some((row) => row.problemId === made.id), false, 'nothing waits for faculty');
+    const back = (await review('rejected')).items.find((row) => row.problemId === made.id && row.regId === 'STU004');
+    assert.deepEqual([back.tries, back.pastes, back.away, back.check.tests[2].input], [1, 2, 3, '0'], 'faculty see the hints and the hidden test');
 
-    // Turned on, a pass is confirmed with the XP and no one deciding; a fail still waits.
-    assert.equal((await settings({ autoXp: true })).status, 200);
+    // An error says the line; a loop that never ends is too slow; reaching outside Python finds nothing.
+    const broke = item((await send('STU004', made.id, { code: 'n = int(input())\nprint(nope)' })).body, made.id);
+    assert.deepEqual([broke.result.kind, broke.reason, broke.tries], ['error', 'Error on example test 1', 2]);
+    assert.match(broke.result.tests[0].got, /Line 2: NameError/);
+    assert.match(broke.result.tests[1].error, /Line 2: NameError/, 'a hidden test tells the error, not its input');
+    assert.equal(item((await send('STU004', made.id, { code: 'while True:\n    pass' })).body, made.id).result.kind, 'slow');
+    const escape = await send('STU004', made.id, { code: 'import sys\nsys.modules.pop("js", None)\nimport js\nprint(js.process)' });
+    assert.equal(item(escape.body, made.id).result.tests[0].got, 'None', 'no process to reach');
+    assert.equal((await send('STU004', made.id, { code: 'x'.repeat(20001) })).status, 400);
+
+    // Every test passed: confirmed with the XP, no one deciding, and it cannot be sent again.
     const before = await xpOf('STU003');
-    assert.equal((await send('STU003', made.id, { pictures: [png('even odd again')], code: EVEN_ODD })).status, 200);
-    await app.locals.checksDone();
-    assert.deepEqual([item(await practice('STU003'), made.id).status, await xpOf('STU003')], ['solved', before + 15]);
+    const right = item((await send('STU003', made.id, { code: EVEN_ODD })).body, made.id);
+    assert.deepEqual([right.status, right.earned, await xpOf('STU003')], ['solved', 15, before + 15]);
     const confirmed = (await review('confirmed')).items.find((row) => row.problemId === made.id && row.regId === 'STU003');
     assert.deepEqual([confirmed.byCheck, confirmed.decidedBy], [true, null]);
-    assert.equal(item(await practice('STU004'), made.id).status, 'waiting');
-    await settings({ autoXp: false });
+    assert.equal((await send('STU003', made.id, { code: EVEN_ODD })).status, 409);
+    assert.equal(await xpOf('STU003'), before + 15, 'XP once');
+    await remove(faculty, `/api/coding/problems/${made.id}`);
+  });
 
-    // Code that never ends, or that reaches outside Python, gets nowhere.
-    assert.equal((await send('STU004', made.id, { pictures: [png('loop')], code: 'while True:\n    pass' })).status, 200);
-    await app.locals.checksDone();
-    assert.match((await review()).items.find((row) => row.problemId === made.id && row.regId === 'STU004').check.note, /too long|stopped/i);
-    assert.equal((await send('STU004', made.id, { pictures: [png('escape')], code: 'import sys\nsys.modules.pop("js", None)\nimport js\nprint(js.process)' })).status, 200);
-    await app.locals.checksDone();
-    const escape = (await review()).items.find((row) => row.problemId === made.id && row.regId === 'STU004').check;
-    assert.equal(escape.tests[0].got, 'None', 'no process to reach');
-    assert.equal((await send('STU004', made.id, { pictures: [png('big')], code: 'x'.repeat(20001) })).status, 400);
-
-    // Custom XP: only when on, and within the limit.
+  test('custom XP is given only when on, and within the limit', async () => {
+    const made = (await post(faculty, '/api/coding/problems', { title: 'Custom XP one', description: 'Anything.' })).body;
+    await assign(made.id, { to: 'students', studentIds: [ids.STU004] });
+    assert.equal((await legacy('STU004', made.id, { pictures: [png('custom xp')] })).status, 200);
     assert.equal((await decide(made.id, ids.STU004, { ok: true, xp: 25 })).status, 403);
     await settings({ customXp: true, xpMax: 30 });
     assert.equal((await decide(made.id, ids.STU004, { ok: true, xp: 31 })).status, 400);
@@ -840,48 +956,36 @@ describe('the auto-check and custom XP', () => {
     await app.locals.purgeShots(Date.now() + 2 * 3_600_000);
   });
 
-  test('the same code from two students is shown and filtered, and never gets XP by itself', async () => {
+  test('the same code from two students is shown and filtered, and does not stop the XP', async () => {
     // Other names, a comment and other spacing: still the same code.
     const RETYPED = 'print("Mohan Member")\nprint(\'STU002\')\n# my answer\nn = int( input() )\nif n % 2 == 0:\n    print("Even")   # even\nelse:\n    print("Odd")';
     assert.equal(codeKey(RETYPED), codeKey(EVEN_ODD));
     assert.notEqual(codeKey(EVEN_ODD.replace('== 0', '== 1')), codeKey(EVEN_ODD));
     assert.equal(codeKey('print("Riya")\nprint("22CS045")'), null, 'only a name is no code');
-    assert.equal(codeKey('print("a # b")\nx = 1'), codeKey('print( "a # b" )\nx=1 # set'), 'a # in quotes is kept');
+    assert.equal(codeKey('n = int(input())\nprint("Even" if n % 2 == 0 else "Odd")'), null, 'a short answer is often the same by chance');
+    const LONG = 'a = 1\nb = 2\nc = 3\n';
+    assert.equal(codeKey(`${LONG}print("a # b")\nx = 1`), codeKey(`${LONG}print( "a # b" )\nx=1 # set`), 'a # in quotes is kept');
 
     const made = (await post(faculty, '/api/coding/problems', { title: 'Same code check', description: 'Print Even or Odd.', tests: [{ input: '7', output: 'Odd' }] })).body;
     await assign(made.id, { to: 'students', studentIds: [ids.STU002, ids.STU003, ids.STU004] });
-    assert.equal((await send('STU003', made.id, { pictures: [png('same one')], code: EVEN_ODD })).status, 200);
-    assert.equal((await send('STU002', made.id, { pictures: [png('same two')], code: RETYPED })).status, 200);
-    await app.locals.checksDone();
+    assert.equal(item((await send('STU003', made.id, { code: EVEN_ODD })).body, made.id).status, 'solved');
+    assert.equal(item((await send('STU002', made.id, { code: RETYPED })).body, made.id).status, 'solved', 'the same code still gets its XP');
+    assert.equal(item((await send('STU004', made.id, { code: 'n = int(input())\nprint("Even" if n % 2 == 0 else "Odd")' })).body, made.id).status, 'solved');
 
-    const rows = (await review()).items.filter((row) => row.problemId === made.id);
+    const rows = (await review('confirmed')).items.filter((row) => row.problemId === made.id);
     const of = (regId) => rows.find((row) => row.regId === regId);
     assert.deepEqual(of('STU002').sameCode.map((c) => [c.name, c.regId]), [[of('STU003').name, 'STU003']]);
     assert.deepEqual(of('STU003').sameCode.map((c) => c.regId), ['STU002']);
-    assert.equal(of('STU002').check.result, 'pass');
+    assert.deepEqual(of('STU004').sameCode, []);
 
-    const narrowed = async (copy) => (await faculty.get(`/api/coding/review?view=waiting&copy=${copy}`)).body.items.filter((row) => row.problemId === made.id).map((row) => row.regId).sort();
+    const narrowed = async (copy) => (await faculty.get(`/api/coding/review?view=confirmed&copy=${copy}`)).body.items.filter((row) => row.problemId === made.id).map((row) => row.regId).sort();
     assert.deepEqual(await narrowed('same'), ['STU002', 'STU003']);
     assert.deepEqual(await narrowed('own'), []);
     assert.equal((await faculty.get('/api/coding/review?view=waiting&copy=maybe')).status, 400);
 
-    // With XP given by the auto-check: a pass with copied code still waits; one with its own code does not.
-    await settings({ autoXp: true });
-    assert.equal((await send('STU002', made.id, { pictures: [png('same again')], code: RETYPED })).status, 200);
-    const own = await send('STU004', made.id, { pictures: [png('own code picture')], code: 'n = int(input())\nprint("Even" if n % 2 == 0 else "Odd")' });
-    assert.equal(own.status, 200);
-    await app.locals.checksDone();
-    assert.equal(item(await practice('STU002'), made.id).status, 'waiting');
-    assert.equal(item(await practice('STU004'), made.id).status, 'solved');
-    assert.deepEqual((await review('confirmed')).items.find((row) => row.problemId === made.id).sameCode, []);
-
     // A lead is not told who outside their team sent the same code.
-    assert.equal((await decide(made.id, ids.STU002, { ok: true })).status, 204);
     const lead = (await agents.STU001.get('/api/practice/team/review?view=confirmed')).body.items.find((row) => row.problemId === made.id);
     assert.deepEqual(lead.sameCode.map((c) => [c.name, c.regId]), [['another student', null]]);
-
-    await settings({ autoXp: false });
     await remove(faculty, `/api/coding/problems/${made.id}`);
-    await app.locals.purgeShots(Date.now() + 2 * 3_600_000);
   });
 });

@@ -79,51 +79,149 @@ a.lb-home { text-decoration: none; color: inherit }
   .rv-big img { max-height: 55vh }
 }
 
-/* The projector board: one look, made to be read from the back of the room. */
-.lb-board { position: relative; min-height: 100vh; min-height: 100dvh; overflow: hidden; background: #241b4d; color: #f3f0ff; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: 16px; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); box-sizing: border-box }
-.lb-board-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px }
+/* The projector board: one dark look, made to be read from the back of the room. */
+.lb-board { position: relative; min-height: 100vh; min-height: 100dvh; overflow: hidden; isolation: isolate; color: #fff; background: radial-gradient(ellipse at 30% 0, #2f3070, #151633 62%); display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; gap: 14px; padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px)); box-sizing: border-box }
+.lb-board-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; position: relative; z-index: 3 }
 .lb-board-title { flex: 1; min-width: 0 }
-.lb-board-title h1 { font-size: clamp(20px, 3vw, 40px); margin: 0; overflow-wrap: anywhere }
-.lb-board-title small { color: #bdb5ec; font-size: clamp(12px, 1.2vw, 16px) }
-.lb-board-back { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; background: #352a6e; color: #f3f0ff; border: 0; cursor: pointer }
-.lb-clock { background: #352a6e; border-radius: 16px; padding: 8px 18px; text-align: center; flex: none }
-.lb-clock b { display: block; font-size: clamp(24px, 4vw, 56px); font-variant-numeric: tabular-nums; line-height: 1.05 }
-.lb-clock span { font-size: 12px; color: #bdb5ec }
-.lb-podium { display: flex; align-items: flex-end; justify-content: center; gap: clamp(6px, 1vw, 14px); min-height: 0 }
-.lb-step { display: flex; flex-direction: column; align-items: center; width: 31% }
-.lb-face { width: clamp(48px, 7vw, 96px) !important; height: clamp(48px, 7vw, 96px) !important; font-size: clamp(16px, 2vw, 28px); margin-bottom: -10px; z-index: 1; border: 4px solid #241b4d; border-radius: 50% }
-.lb-face.empty { display: block; background: #352a6e }
-.lb-block { width: 100%; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 6px 12px; text-align: center; transition: height .8s ease }
-.lb-block strong { font-size: clamp(13px, 1.6vw, 24px); overflow-wrap: anywhere }
-.lb-block small { color: #d9d2ff; font-size: clamp(11px, 1.1vw, 16px) }
-.lb-step.p1 .lb-block { height: clamp(160px, 38vh, 380px); background: #6d5cf0 }
-.lb-step.p2 .lb-block { height: clamp(120px, 29vh, 300px); background: #5a49c9 }
-.lb-step.p3 .lb-block { height: clamp(96px, 22vh, 230px); background: #4b3cad }
-.lb-medal { width: clamp(30px, 3vw, 46px); height: clamp(30px, 3vw, 46px); border-radius: 12px; display: grid; place-items: center; font-weight: 700; font-size: clamp(16px, 1.8vw, 26px); color: #241b4d }
-.p1 .lb-medal { background: #ffc93d } .p2 .lb-medal { background: #d9dde6 } .p3 .lb-medal { background: #f39a5b }
-.lb-side { display: flex; flex-direction: column; gap: 10px; min-height: 0 }
-.lb-box { background: #2e2461; border-radius: 14px; padding: 12px 14px }
+.lb-board-title h1 { font-size: clamp(20px, 2.6vw, 38px); margin: 0; overflow-wrap: anywhere }
+.lb-board-title small { color: #bdb5ec; font-size: clamp(12px, 1.1vw, 15px) }
+.lb-live { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: #fff }
+.lb-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #ff4d6d; animation: lb-blink 1.2s infinite }
+.lb-board-back { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 12px; background: rgba(255, 255, 255, .08); color: #fff; border: 0; cursor: pointer }
+.lb-clock { border-radius: 14px; padding: 6px 16px; text-align: center; flex: none; background: rgba(255, 255, 255, .08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12) }
+.lb-clock b { display: block; font: 800 clamp(24px, 3.4vw, 52px)/1.05 "JetBrains Mono", Consolas, monospace }
+.lb-clock span { font-size: 11px; color: #bdb5ec }
+.lb-marquee { grid-column: 1 / -1; overflow: hidden; white-space: nowrap; font: 800 clamp(12px, 1.1vw, 16px) "JetBrains Mono", Consolas, monospace; text-transform: uppercase; color: #ffd36a; background: rgba(0, 0, 0, .25); border: 1px solid rgba(255, 211, 106, .35); border-radius: 10px; padding: 6px 0; position: relative; z-index: 3 }
+.lb-marquee span { display: inline-block; padding-left: 100%; animation: lb-marquee 22s linear infinite }
+
+/* The top three as cards, each with its laurel and a passing shine. */
+.lb-stage { min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; position: relative; z-index: 4 }
+.lb-toprank { text-align: center; font-size: 13px; color: #ffd36a; margin: 0 0 8px }
+.lb-podium { display: flex; align-items: flex-end; justify-content: center; gap: 10px }
+.lb-card { position: relative; width: 31%; border-radius: 16px 16px 8px 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px 14px; text-align: center; outline: none; background: linear-gradient(#3a3f8f, #22245a); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); animation: lb-rise .9s cubic-bezier(.2, 1.3, .4, 1) both; transform-origin: bottom; transition: transform .2s }
+.lb-card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, .55) 50%, transparent 60%) 0 0 / 300% 100% no-repeat; animation: lb-glint 3.4s linear infinite }
+.lb-card:hover, .lb-card:focus-visible { transform: translateY(-4px) }
+.lb-card.p1 { padding: 14px 6px 34px; background: linear-gradient(#b8861f, #5a3a0c); box-shadow: 0 0 30px rgba(255, 201, 61, .35), inset 0 0 0 1px rgba(255, 230, 160, .5); animation-delay: .15s }
+.lb-card.p1::after { animation-delay: 1.1s; background-image: linear-gradient(115deg, transparent 40%, rgba(255, 244, 200, .7) 50%, transparent 60%) }
+.lb-card.p2 { color: #1f2430; background: linear-gradient(160deg, #eef1f6 0%, #b9c0cc 38%, #8a93a3 70%, #5d6676); box-shadow: 0 0 24px rgba(220, 226, 236, .3), inset 0 0 0 1px rgba(255, 255, 255, .7) }
+.lb-card.p3 { background: linear-gradient(#b0582a, #4e2410); animation-delay: .3s }
+.lb-card.p3::after { animation-delay: 2.2s; background-image: linear-gradient(115deg, transparent 40%, rgba(255, 220, 190, .5) 50%, transparent 60%) }
+.lb-card.vacant { opacity: .45 }
+.lb-card.vacant::after { display: none }
+.lb-card b { font-size: clamp(13px, 1.3vw, 19px); overflow-wrap: anywhere }
+.lb-sent { font-weight: 800; font-size: clamp(12px, 1vw, 15px); color: #7af0c1 }
+.lb-card.p2 .lb-sent { color: #0f6b46 }
+.lb-face { width: clamp(54px, 6vw, 84px) !important; height: clamp(54px, 6vw, 84px) !important; font-size: clamp(18px, 2vw, 28px); border-radius: 50%; box-shadow: 0 0 0 2px rgba(255, 255, 255, .3) }
+.lb-face.vacant { display: block; background: rgba(255, 255, 255, .15) }
+.lb-card.p1 .lb-face { width: clamp(64px, 7.4vw, 104px) !important; height: clamp(64px, 7.4vw, 104px) !important; box-shadow: 0 0 0 3px #ffd36a, 0 0 24px rgba(255, 211, 106, .5); animation: lb-bob 2.6s ease-in-out infinite }
+.lb-glowline { height: 3px; margin: 8px 18% 0; border-radius: 3px; background: #7af04e; box-shadow: 0 0 12px #7af04e }
+
+/* Laurels: gold, silver, bronze, then the rest. */
+.lb-laurel { flex: none }
+.lb-laurel g { fill: var(--leaf) }
+.lb-laurel text { font: 800 14px "Plus Jakarta Sans", system-ui, sans-serif; fill: var(--ink) }
+.lb-laurel.gold { --leaf: #f2c14e; --ink: #ffe08a; filter: drop-shadow(0 0 6px rgba(242, 193, 78, .7)); animation: lb-lshine 2.6s ease-in-out infinite }
+.lb-laurel.silver { --leaf: #cfd5df; --ink: #eef1f6 }
+.lb-card.p2 .lb-laurel.silver { --leaf: #fff; --ink: #fff; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .45)) }
+.lb-laurel.bronze { --leaf: #e0914a; --ink: #ffc896 }
+.lb-laurel.rest { --leaf: #c9a24a; --ink: #f3e2b5 }
+
+/* Badges: gold coins with a passing shine and a dark centre. */
+.lb-coins { display: inline-flex; gap: 3px; flex-wrap: nowrap }
+.lb-coin { position: relative; width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; overflow: hidden; background: radial-gradient(circle at 35% 30%, #fff6c2, #f2c14e 45%, #a97a0c); box-shadow: inset 0 0 0 2px #c9971f, 0 2px 5px rgba(0, 0, 0, .35) }
+.lb-coin::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 40%, rgba(255, 255, 255, .7) 50%, transparent 60%); animation: lb-sheen 2.8s infinite }
+.lb-coin > span { position: relative; z-index: 1; width: 64%; height: 64%; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 40% 35%, #4a3f7a, #1a1338); box-shadow: inset 0 2px 4px rgba(0, 0, 0, .6) }
+.lb-coin svg { width: 62%; height: 62%; color: #fff; stroke-width: 2.4 }
+.lb-coins.big .lb-coin { width: 40px; height: 40px }
+.lb-tiles .lb-coin { width: 16px; height: 16px; box-shadow: inset 0 0 0 1.5px #c9971f }
+/* Two coins at most on a tile, so the name stays readable; the details show them all. */
+.lb-tiles .lb-coin:nth-child(n + 3) { display: none }
+
+/* The side: what just happened, and everyone with a glowing dot per problem sent. */
+.lb-side { min-width: 0; display: flex; flex-direction: column; gap: 10px; position: relative; z-index: 5 }
+.lb-box { background: #352a6e; border-radius: 14px; padding: 10px 12px }
 .lb-box h2 { font-size: 13px; color: #bdb5ec; margin: 0 0 8px; font-weight: 600 }
-.lb-sum { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; gap: 6px }
-.lb-sum b { display: block; font-size: clamp(22px, 2.6vw, 40px) }
-.lb-sum span { font-size: 12px; color: #bdb5ec }
 .lb-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: clamp(12px, 1.1vw, 16px) }
 .lb-feed li { display: flex; align-items: center; gap: 8px; animation: lb-in .5s ease }
-.lb-mini { width: 22px !important; height: 22px !important; font-size: 10px; flex: none }
-@keyframes lb-in { from { opacity: 0; transform: translateY(-6px) } }
-.lb-everyone { flex: 1; min-height: 0; overflow-y: auto }
-.lb-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px }
-.lb-tiles li { border-radius: 9px; padding: 5px 7px; background: #3a2f78; font-size: 12px; display: flex; flex-direction: column; min-width: 0 }
-.lb-tiles li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.lb-tiles li i { font-style: normal; font-size: 9px; letter-spacing: 1px; overflow: hidden }
+.lb-mini { width: 24px !important; height: 24px !important; font-size: 10px; flex: none }
+.lb-everyone { flex: 1; min-height: 0 }
+.lb-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px }
+.lb-tiles li { position: relative; border-radius: 10px; padding: 6px 8px; background: #3a2f78; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; outline: none; animation: lb-pop .45s both; transition: transform .2s }
+.lb-tiles li:hover, .lb-tiles li:focus-visible { transform: translateY(-2px) scale(1.05); z-index: 5 }
 .lb-tiles li.done { background: #1f6b4f }
 .lb-tiles li.none { background: #3a3550; color: #a9a3c4 }
-.lb-board-foot { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12px; color: #a9a3c4 }
-.lb-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden }
+.lb-tiles li.fresh { animation: lb-pop .45s both, lb-ring 1.6s 1s infinite }
+.lb-tile-name { display: flex; align-items: center; justify-content: space-between; gap: 3px; font-weight: 700; min-width: 0 }
+.lb-tile-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.lb-dots { display: inline-flex; gap: 3px; flex-wrap: wrap }
+.lb-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .18) }
+.lb-dots i.on { background: #7af0c1; box-shadow: 0 0 6px rgba(122, 240, 193, .6) }
+.lb-tiles li.done .lb-dots i.on { background: #b6ffd9; box-shadow: 0 0 8px #7af0c1 }
+
+/* Details on hover or focus, above the card or tile. */
+.lb-tip { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translate(-50%, 6px); width: 230px; padding: 10px 12px; border-radius: 12px; background: #fff; color: #251f3d; box-shadow: 0 12px 28px rgba(0, 0, 0, .45); display: flex; flex-direction: column; gap: 3px; text-align: left; font: 12px/1.35 "Plus Jakarta Sans", system-ui, sans-serif; opacity: 0; pointer-events: none; transition: .18s; z-index: 40 }
+.lb-tip b { font-size: 14px }
+.lb-tip small { color: #726b88 }
+.lb-tip em { font-style: normal; font-weight: 700; color: #5444d6 }
+.lb-tip::after { content: ""; position: absolute; left: 50%; top: 100%; border: 7px solid transparent; border-top-color: #fff; transform: translateX(-50%) }
+.lb-tipbadges { display: flex; align-items: center; gap: 4px; color: #5444d6; font-weight: 600 }
+.lb-chips { display: flex; gap: 3px; flex-wrap: wrap }
+.lb-chips i { font-style: normal; font-size: 10px; font-weight: 700; border-radius: 5px; padding: 1px 5px; background: #eee; color: #888 }
+.lb-chips i.sent { background: #d6f5e3; color: #1d7a49 }
+.lb-chips i.back { background: #fbdfe0; color: #c0363b }
+:is(.lb-card, .lb-tiles li):is(:hover, :focus-visible) > .lb-tip { opacity: 1; transform: translate(-50%, 0) }
+.lb-card.p2 .lb-tip { left: 0; transform: translate(0, 6px) }
+.lb-card.p3 .lb-tip { left: auto; right: 0; transform: translate(0, 6px) }
+.lb-card.p2 .lb-tip::after { left: 30% }
+.lb-card.p3 .lb-tip::after { left: 70% }
+.lb-card:is(.p2, .p3):is(:hover, :focus-visible) > .lb-tip { transform: translate(0, 0) }
+
+.lb-board-foot { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: #a9a3c4; position: relative; z-index: 3 }
+.lb-full-open { border: 0; cursor: pointer; color: #fff; font: 800 14px "Plus Jakarta Sans", system-ui, sans-serif; padding: 10px 18px; border-radius: 12px; background: linear-gradient(90deg, #5b5ff0, #8e5cf7); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .3) }
+.lb-full-open.wide { width: 86%; margin-top: 6px }
+.lb-close { position: absolute; top: 12px; right: 12px; display: inline-flex; align-items: center; gap: 4px; border: 0; cursor: pointer; color: #fff; font: 700 13px "Plus Jakarta Sans", system-ui, sans-serif; padding: 7px 12px; border-radius: 10px; background: rgba(255, 255, 255, .12); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25) }
+.lb-close svg { width: 16px; height: 16px }
+
+/* The full board, over everything, with Close at its top right. */
+.lb-full { position: absolute; inset: 16px; z-index: 60; background: #1b1c44; border-radius: 16px; box-shadow: 0 18px 44px rgba(0, 0, 0, .6); display: flex; flex-direction: column; padding: 16px; animation: lb-open .3s both }
+.lb-full h2 { margin: 0 110px 10px 0; font-size: 16px; color: #ffd36a }
+.lb-full-scroll { flex: 1; min-height: 0; overflow: auto }
+.lb-full table { width: 100%; border-collapse: collapse; font-size: 13.5px }
+.lb-full th, .lb-full td { text-align: left; padding: 5px 8px; border-bottom: 1px solid rgba(255, 255, 255, .08); white-space: nowrap; vertical-align: middle }
+.lb-full th { font-size: 11px; color: #bdb5ec }
+.lb-full td small { display: block; color: #a9a3c4; font-size: 11px }
+
+/* When the lab closes: congratulations for first place. */
+.lb-cheer { position: absolute; inset: 0; z-index: 70; display: grid; place-items: center; background: rgba(10, 10, 30, .72); animation: lb-open .5s both }
+.lb-cheer-box { position: relative; width: min(440px, 92%); display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 22px 18px; border-radius: 24px; text-align: center; background: radial-gradient(ellipse at 50% 0, #2f3070, #151633 70%); box-shadow: 0 0 0 2px rgba(255, 211, 106, .35), 0 30px 60px rgba(0, 0, 0, .6) }
+.lb-cheer-box h2 { margin: 0; font: 800 clamp(24px, 3vw, 34px) "Plus Jakarta Sans", system-ui, sans-serif; color: #ffd36a; text-shadow: 0 2px 0 #a8741a; animation: lb-pop .6s both }
+.lb-cheer-box strong { font-size: 22px }
+.lb-champ { position: relative; margin-top: 24px; animation: lb-pop .7s .2s both }
+.lb-face.huge { width: 128px !important; height: 128px !important; font-size: 42px; box-shadow: 0 0 0 4px #ffd36a, 0 0 40px rgba(255, 211, 106, .5) }
+.lb-crown { position: absolute; top: -36px; left: 50%; width: 74px; margin-left: -37px; fill: #ffc93d; filter: drop-shadow(0 3px 0 #b8860b); animation: lb-tilt 2.4s ease-in-out infinite; transform-origin: 50% 100%; z-index: 1 }
+.lb-ribbon { width: 100%; display: flex; justify-content: center; border-top: 1px solid rgba(255, 211, 106, .4); margin-top: 12px }
+.lb-diamond { margin-top: -32px; width: 66px; height: 66px; transform: rotate(45deg); background: #1b1c44; border: 2px solid #ffd36a; display: grid; place-items: center; box-shadow: 0 0 20px rgba(255, 211, 106, .35) }
+.lb-diamond svg { transform: rotate(-45deg) }
+.lb-runners { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; font-weight: 700; font-size: 13px }
+.lb-runners span { display: inline-flex; align-items: center; gap: 4px }
+
+.lb-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2 }
 .lb-confetti span { position: absolute; top: -12px; width: 8px; height: 13px; border-radius: 2px; animation: lb-fall linear infinite }
 @keyframes lb-fall { to { transform: translateY(105vh) rotate(600deg) } }
-@media (prefers-reduced-motion: reduce) { .lb-confetti, .lb-feed li { animation: none } .lb-confetti { display: none } }
+@keyframes lb-in { from { opacity: 0; transform: translateY(-6px) } }
+@keyframes lb-marquee { to { transform: translateX(-100%) } }
+@keyframes lb-glint { from { background-position: 100% 0 } to { background-position: 0 0 } }
+@keyframes lb-sheen { from { transform: translateX(-100%) } to { transform: translateX(100%) } }
+@keyframes lb-lshine { 50% { filter: drop-shadow(0 0 12px rgba(255, 214, 110, .95)) } }
+@keyframes lb-rise { from { transform: scaleY(.2); opacity: 0 } }
+@keyframes lb-bob { 50% { transform: translateY(-5px) } }
+@keyframes lb-tilt { 50% { transform: rotate(-8deg) translateY(-3px) } }
+@keyframes lb-pop { from { opacity: 0; transform: scale(.6) } }
+@keyframes lb-open { from { opacity: 0; transform: translateY(12px) } }
+@keyframes lb-blink { 50% { opacity: .2 } }
+@keyframes lb-ring { 0% { box-shadow: 0 0 0 0 rgba(255, 201, 61, .9) } 100% { box-shadow: 0 0 0 12px rgba(255, 201, 61, 0) } }
+@media (prefers-reduced-motion: reduce) { .lb-board *, .lb-board *::before, .lb-board *::after { animation: none !important; transition: none !important } .lb-confetti { display: none } }
 @media (max-width: 760px) {
-  .lb-board { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto }
-  .lb-step.p1 .lb-block { height: 170px } .lb-step.p2 .lb-block { height: 130px } .lb-step.p3 .lb-block { height: 100px }
+  .lb-board { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto }
+  .lb-card b { font-size: 13px }
 }

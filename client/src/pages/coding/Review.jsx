@@ -91,8 +91,12 @@ function CodeRun({ row, open = false, pictures = null }) {
   const reading = Boolean(pictures) && row.shots.length > 0;
   return (
     <>
-      {(row.check || copies.length > 0 || reading) && <div className="tm-flags">
+      {(row.check || copies.length > 0 || reading || row.tries > 1 || row.pastes > 0 || row.away > 0) && <div className="tm-flags">
         {row.check && <Tag kind={row.check.result === 'pass' ? 'good' : 'bad'} icon={row.check.result === 'pass' ? Check : TriangleAlert}>Auto-check: {row.check.note}</Tag>}
+        {row.tries > 1 && <Tag>{row.tries} tries</Tag>}
+        {/* Told by the student's browser: a hint, not proof. */}
+        {row.pastes > 0 && <Tag kind="warn">Tried to paste {row.pastes}×</Tag>}
+        {row.away > 0 && <Tag kind="warn">Left the page {row.away}×</Tag>}
         {copies.length > 0 && <Tag kind="warn" icon={Copy}>Same code as {plural(copies.length, 'other')}</Tag>}
         {reading && <ShotCheck row={row} pictures={pictures} />}
       </div>}
@@ -225,7 +229,7 @@ function SendBack({ row, onClose, onSend }) {
           {REASONS.map((text) => <button key={text} type="button" className="fchip" aria-pressed={reason === text} onClick={() => setReason(text)}>{text}</button>)}
         </div>
         <Field label="What is wrong"><input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} autoFocus /></Field>
-        <p className="ex-note">The student sees this and can send new screenshots.</p>
+        <p className="ex-note">The student sees this.</p>
         <ErrorNote>{error}</ErrorNote>
         <SheetActions onCancel={onClose} busy={busy}>
           <button type="submit" className="btn btn-primary clay" disabled={busy}><Send aria-hidden="true" />Send back</button>
@@ -483,6 +487,9 @@ export function Review({ faculty = false, late = false, onChanged }) {
           <img src={`${pictures}/${row.shots[0]}`} alt="" loading="lazy" />
           {row.shots.length > 1 && <b>1 of {row.shots.length}</b>}
         </button>
+      ) : row.code ? (
+        // Sent as code only: the code itself is what there is to look at.
+        <pre className="cd-codepic" aria-label={`${row.name}’s code for ${row.title}`}>{row.code}</pre>
       ) : (
         <p className="cd-nopic"><ImageOff aria-hidden="true" />{row.deleted ? 'Screenshots deleted 30 days after the decision' : row.auto ? 'Solved on Codeforces' : 'No screenshot'}</p>
       )}
@@ -494,7 +501,7 @@ export function Review({ faculty = false, late = false, onChanged }) {
         {(view === 'confirmed' || view === 'rejected') && (
           <small>
             {view === 'confirmed' ? 'Confirmed' : 'Sent back'}
-            {row.decidedBy ? ` by ${row.decidedBy}${row.decidedByLead ? ' (lead)' : ''}` : row.byCheck ? ' by the auto-check' : ''}
+            {row.decidedBy ? ` by ${row.decidedBy}${row.decidedByLead ? ' (lead)' : ''}` : row.check ? ' by the auto-check' : ''}
             {row.decidedAt ? `, ${when(row.decidedAt)}` : ''}
           </small>
         )}

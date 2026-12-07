@@ -7,3 +7,4 @@ client/public/proctor/*/wasm/
 data/
 *.log
 client/public/ocr/
+client/public/pyodide/

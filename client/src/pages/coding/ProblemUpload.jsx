@@ -8,7 +8,7 @@ const send = ({ row, url, title, description }) => ({ row, url, title, descripti
 
 const describe = (row, good) => ({
   name: good?.title || row.title || row.url || 'No title',
-  detail: good ? `${good.site} · ${good.auto ? 'checked automatically' : 'screenshot'}, 15 XP` : row.url || row.description.slice(0, 80),
+  detail: good ? `${good.site} · ${good.auto ? 'checked automatically' : 'judged on test cases'}, 15 XP` : row.url || row.description.slice(0, 80),
 });
 
 export function ProblemUpload({ topics, topic = '', onClose, onAdded }) {

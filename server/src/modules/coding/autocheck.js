@@ -14,13 +14,14 @@ export const CODE_MAX = 20_000;
 const PART_MAX = 2000;
 const TIME_MS = 8000;
 
-/** Test cases as faculty typed them: up to 20 of { input, output }, every output filled in. */
+/** Test cases as faculty typed them: up to 20 of { input, output, example }, every output filled in. Examples are shown to students. */
 export function readTests(value) {
   if (value === undefined || value === null) return null;
   if (!Array.isArray(value) || value.length > TESTS_MAX) throw v.bad(`Give at most ${TESTS_MAX} test cases`);
   const tests = value.map((test) => ({
     input: typeof test?.input === 'string' ? test.input.replace(/\r\n/g, '\n').slice(0, PART_MAX) : '',
     output: typeof test?.output === 'string' ? test.output.replace(/\r\n/g, '\n').trim() : '',
+    example: test?.example === true,
   }));
   if (tests.some((test) => !test.output)) throw v.bad('Every test case needs its output');
   if (tests.some((test) => test.output.length > PART_MAX)) throw v.bad(`An output is longer than ${PART_MAX} characters`);
@@ -41,6 +42,7 @@ function withoutComment(line) {
   return line;
 }
 
+const SHORT_CODE = 4;
 const FIXED_PRINT = /^print\((?:(["']).*\1|\d+)\)$/;
 /**
  * The same code in a fingerprint: comments, spaces and blank lines left out, and the first lines that only
@@ -50,7 +52,8 @@ const FIXED_PRINT = /^print\((?:(["']).*\1|\d+)\)$/;
 export function codeKey(code) {
   const lines = String(code ?? '').split('\n').map((line) => withoutComment(line).replace(/\s+/g, '')).filter(Boolean);
   while (lines.length && FIXED_PRINT.test(lines[0])) lines.shift();
-  return lines.length ? createHash('sha256').update(lines.join('\n')).digest('hex') : null;
+  // Answers of a few lines are often the same by chance, so they get no fingerprint.
+  return lines.length >= SHORT_CODE ? createHash('sha256').update(lines.join('\n')).digest('hex') : null;
 }
 
 const LABEL = /^\s*(?:sample |example |expected )?(input|output)\s*\d*\s*:?\s*/i;
@@ -88,20 +91,38 @@ export function testsOf(problem) {
   return problem.platform === 'own' ? examplesIn(problem.description) : [];
 }
 
+/** What a student may see: the tests faculty marked as examples, or for a written problem without tests the examples in its text. */
+export function examplesOf(problem) {
+  const own = fromJson(problem.tests);
+  if (Array.isArray(own) && own.length) return own.filter((test) => test.example).map(({ input, output }) => ({ input, output }));
+  return problem.platform === 'own' ? examplesIn(problem.description) : [];
+}
+
 export const testsKey = (tests) => createHash('sha256').update(JSON.stringify(tests)).digest('hex').slice(0, 16);
 
 const lines = (text) => String(text ?? '').replace(/\r\n/g, '\n').trim().split('\n').map((line) => line.trimEnd());
+/** What a problem writes as the output when the right code prints no answer at all. */
+const NOTHING = '(nothing is printed)';
+
 /**
- * Right when the last lines printed are the expected ones (spaces at line ends ignored). Returns
+ * Right when the last lines printed are the expected ones (spaces at line ends ignored). Where no answer is
+ * expected, only what came before another test's answer (a name and roll number) may be printed. Returns
  * { result: 'pass' | 'fail' | 'error', note, detail: [{ input, want, got, ok }] }.
  */
 export function judge(runs, tests) {
+  const wants = tests.map((test) => (test.output.trim() === NOTHING ? [] : lines(test.output)));
+  const printed = tests.map((_, i) => lines(runs[i]?.out).filter(Boolean));
+  const right = (i) => printed[i].slice(-wants[i].length).join('\n') === wants[i].join('\n');
+  const shown = wants.findIndex((want, i) => want.length && right(i));
+  const heading = shown < 0 ? [] : printed[shown].slice(0, -wants[shown].length);
+  // An answer printed every time is not a heading.
+  const allowed = heading.some((line) => wants.flat().includes(line)) ? '' : heading.join('\n');
   const detail = tests.map((test, i) => {
     const run = runs[i] ?? { error: 'Did not run' };
-    const want = lines(test.output);
-    const got = lines(run.out).filter(Boolean);
-    const ok = !run.error && got.slice(-want.length).join('\n') === want.join('\n');
-    return { input: test.input, want: want.join('\n'), got: run.error ? `Error: ${run.error}` : got.slice(-want.length).join('\n'), ok };
+    const want = wants[i];
+    const ok = !run.error && (want.length ? right(i) : !printed[i].length || printed[i].join('\n') === allowed);
+    const got = want.length ? printed[i].slice(-want.length).join('\n') : ok ? NOTHING : printed[i].join('\n');
+    return { input: test.input, want: want.join('\n') || NOTHING, got: run.error ? `Error: ${run.error}` : got, ok };
   });
   const passed = detail.filter((test) => test.ok).length;
   const broke = detail.find((test) => test.got.startsWith('Error:'));
@@ -110,6 +131,26 @@ export function judge(runs, tests) {
     note: broke && !passed ? broke.got.slice(0, 160) : `${passed} of ${tests.length} tests passed`,
     detail,
   };
+}
+
+/**
+ * What a student is told about a judged sending, without the hidden tests' inputs or outputs: `kind` is
+ * accepted, wrong, slow or error, `at` the first test that did not pass (from 1), `tests` one per test.
+ */
+export function verdict(found, problem) {
+  const shown = testsOf(problem);
+  const tests = (found.detail ?? []).map((test, i) => {
+    const example = Boolean(shown[i]?.example);
+    const error = test.got.startsWith('Error: ') ? test.got.slice(7) : null;
+    return { ok: test.ok, example, ...(example ? { input: test.input, want: test.want, got: test.got } : error ? { error } : {}) };
+  });
+  const miss = tests.findIndex((test) => !test.ok);
+  if (found.result === 'pass' || miss < 0) return { kind: 'accepted', at: null, tests };
+  const { got } = found.detail[miss];
+  const kind = !got.startsWith('Error: ') ? 'wrong' : /too long|stopped/i.test(got) ? 'slow' : 'error';
+  const which = `${tests[miss].example ? 'example' : 'hidden'} test ${miss + 1}`;
+  const text = { wrong: `Wrong answer on ${which}`, slow: `Too slow on ${which}`, error: `Error on ${which}` }[kind];
+  return { kind, at: miss + 1, tests, text };
 }
 
 const RUNNER = join(dirname(fileURLToPath(import.meta.url)), 'runner.mjs');

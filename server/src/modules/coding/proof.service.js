@@ -1,15 +1,13 @@
-// Screenshot proof: a student sends pictures of a solve and the faculty confirm it, which gives the XP.
-// For a problem a team lead assigned, the lead looks first and passes it on or sends it back.
+// A student sends code, which is judged on the problem's tests and gives the XP when all pass. Older screenshot
+// proofs are still reviewed here: for a problem a team lead assigned, the lead looks first.
 // The server decides who may see and decide each one.
-import { createHash, randomBytes } from 'node:crypto';
 import { HttpError } from '../../lib/httpError.js';
 import { fromJson, likeText, withTransaction } from '../../lib/sql.js';
 import * as v from '../../lib/validate.js';
 import { xpOptions } from '../quizzes/options.js';
-import { webAddress } from '../teams/learning.rules.js';
-import { CODE_MAX, codeKey, judge, oneAtATime, runPython, testsKey, testsOf } from './autocheck.js';
+import { CODE_MAX, codeKey, judge, oneAtATime, runPython, testsKey, testsOf, verdict } from './autocheck.js';
 import { FACULTY_VIEWS, GROUP_BY, LATE_VIEWS, LEAD_VIEWS } from './proof.model.js';
-import { CODING_XP, isLate, platformName, readPictures, SHOT_DAYS, STUDENT_SHOT_BYTES } from './rules.js';
+import { CODING_XP, isLate, platformName, SHOT_DAYS } from './rules.js';
 
 const notFound = (what) => new HttpError(404, 'not_found', `${what} not found`);
 const forbidden = (message) => new HttpError(403, 'forbidden', message);
@@ -19,7 +17,6 @@ const GROUPS_MAX = 500;
 const HOUR = 3_600_000;
 // Whole seconds: the database would otherwise round, and a time read back must match exactly.
 const wholeNow = () => new Date(Math.floor(Date.now() / 1000) * 1000);
-const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const SENT_DAYS = [1, 7, 30];
 
 /**
@@ -58,13 +55,13 @@ function readNumber(value, label, fallback, min = 1) {
 }
 
 export function proofService({ db, model, coding, store, timeZone }) {
-  const unlink = (names) => store.remove(names).catch((error) => console.error('could not remove a screenshot:', error.code || error.message));
   const checks = oneAtATime();
 
-  /** Runs a sending's pasted code on the problem's tests, keeps the result, and gives the XP if Settings say so. */
+  /**
+   * Judges a sending's code on all the problem's tests: every test passed gives the XP at once (late work
+   * still waits for faculty), anything else is sent back with what went wrong. No one has to look.
+   */
   async function check(problemId, userId, sentAt) {
-    const options = await xpOptions(db);
-    if (!options.autoCheck) return;
     const problem = await coding.problem(problemId);
     const tests = problem ? testsOf(problem) : [];
     const code = tests.length ? await model.codeOf(problemId, userId, sentAt) : null;
@@ -72,10 +69,12 @@ export function proofService({ db, model, coding, store, timeZone }) {
     const key = testsKey(tests);
     const found = (await model.sameCode(problemId, code, key)) ?? judge(await runPython(code, tests.map((test) => test.input)), tests);
     await model.saveCheck(problemId, userId, sentAt, { ...found, key });
-    // The same code as someone else waits for faculty, even when it passes.
-    if (found.result !== 'pass' || !options.autoXp || (await model.copiedCode(problemId, userId))) return;
+    const now = wholeNow();
+    if (found.result !== 'pass') {
+      await model.autoReject(problemId, userId, sentAt, verdict(found, problem).text, now);
+      return;
+    }
     await withTransaction(db, async (connection) => {
-      const now = wholeNow();
       if (await model.autoConfirm(connection, { problemId, userId, sentAt, now })) await coding.award(connection, userId, problem.problemKey, CODING_XP, now);
     });
   }
@@ -188,6 +187,10 @@ export function proofService({ db, model, coding, store, timeZone }) {
           code: row.code,
           check: row.checkResult ? { result: row.checkResult, note: row.checkNote, tests: fromJson(row.checkDetail)?.tests ?? [] } : null,
           byCheck: row.status === 'solved' && !row.decidedBy && row.checkResult === 'pass',
+          // How often it was sent, and what the student's page noticed (told by the browser: only a hint).
+          tries: row.tries,
+          pastes: row.pastes,
+          away: row.away,
           checkedAt: row.checkedAt,
           shots: own.filter((shot) => shot.storedName).map((shot) => shot.id),
           deleted: own.length > 0 && own.every((shot) => !shot.storedName),
@@ -248,49 +251,30 @@ export function proofService({ db, model, coding, store, timeZone }) {
     decide,
     purge,
 
+    /**
+     * A student sends code, and only code: the server judges it on the problem's tests. A problem with no
+     * tests is not open yet. Whatever an earlier screenshot sending left on the row is kept as it was.
+     */
     async send(user, problemId, body) {
       if (!(await coding.isAssigned(problemId, user.id))) throw notFound('Problem');
       const problem = await coding.problem(problemId);
       if (problem.platform === 'codeforces') throw conflict('Codeforces problems are checked automatically');
-      const pictures = readPictures(body?.pictures);
-      const url = body?.url?.trim?.() ? webAddress(body.url, 'Link to your solution') : null;
-      const note = v.text(body?.note, 'Note', { max: 500, required: false });
-      const code = typeof body?.code === 'string' && body.code.trim() ? body.code.replace(/\r\n/g, '\n').replace(/\0/g, '') : null;
-      if (code && code.length > CODE_MAX) throw v.bad(`The code is longer than ${CODE_MAX} characters`);
+      if (!testsOf(problem).length) throw conflict('Not open for submitting yet. Your faculty add its test cases first.');
+      const code = typeof body?.code === 'string' && body.code.trim() ? body.code.replace(/\r\n/g, '\n').replace(/\0/g, '').replace(/\u00a0/g, ' ') : null; // a no-break space from a phone keyboard
+      if (!code) throw v.bad('Write your code');
+      if (code.length > CODE_MAX) throw v.bad(`The code is longer than ${CODE_MAX} characters`);
+      // Told by the student's page, so only counted and shown, never trusted for anything.
+      const count = (value) => (Number.isInteger(value) && value > 0 ? Math.min(value, 999) : 0);
       const late = isLate(await coding.dueOf(problemId, user.id), new Date(), timeZone);
-
-      const total = pictures.reduce((sum, p) => sum + p.data.length, 0);
-      if ((await model.storedBytes(user.id, problemId)) + total > STUDENT_SHOT_BYTES) {
-        throw conflict('You have too many screenshots being kept. Ask your faculty to check the waiting ones.');
-      }
-
-      const shots = pictures.map((p) => ({
-        storedName: `${problemId}-${user.id}-${randomBytes(9).toString('hex')}.${p.ext}`,
-        mime: p.mime,
-        bytes: p.data.length,
-        fileHash: sha256(p.data),
-        source: p.source,
-        data: p.data,
-      }));
-      const written = [];
       const sentAt = wholeNow();
-      let old;
-      try {
-        for (const shot of shots) {
-          await store.write(shot.storedName, shot.data);
-          written.push(shot.storedName);
-        }
-        old = await withTransaction(db, async (connection) => {
-          if ((await model.lock(connection, problemId, user.id))?.status === 'solved') throw conflict('This one is already confirmed');
-          await model.send(connection, problemId, user.id, { url, note, late, code, codeKey: code && codeKey(code) }, sentAt);
-          return model.replaceShots(connection, problemId, user.id, shots);
-        });
-      } catch (error) {
-        await unlink(written);
-        throw error;
-      }
-      await unlink(old);
-      if (code) checks.queue(() => check(problemId, user.id, sentAt));
+      await withTransaction(db, async (connection) => {
+        const row = await model.lock(connection, problemId, user.id);
+        if (row?.status === 'solved') throw conflict('This one is already confirmed');
+        if (row?.status === 'waiting') throw conflict('This one is waiting for your faculty');
+        await model.send(connection, problemId, user.id, { late, code, codeKey: codeKey(code), pastes: count(body?.pastes), away: count(body?.away) }, sentAt);
+      });
+      // The student waits for the judge; one check runs at a time, so a crowd queues instead of running out of memory.
+      await checks.queue(() => check(problemId, user.id, sentAt));
     },
 
     /** Waits for the auto-checks already asked for (tests and shutdown). */

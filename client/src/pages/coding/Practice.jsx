@@ -1,6 +1,6 @@
 // A student's coding problems: what is assigned, what is solved, and the XP it earned.
 // A team lead also has tabs for their team and for checking its screenshots.
-import { BookOpen, Check, Code, Image, Link2, RefreshCw, Star, Upload } from 'lucide-react';
+import { BookOpen, Check, Code, Image, Link2, Play, RefreshCw, Star } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { EmptyState, PageHeader } from '../../components/Page.jsx';
@@ -10,7 +10,8 @@ import { shortDay, Tag } from '../teams/parts.jsx';
 import { Connect } from './Connect.jsx';
 import { OpenLink, StatusTag } from './parts.jsx';
 import { Review } from './Review.jsx';
-import { ReadSheet, SentSheet, UploadSheet } from './StudentSheets.jsx';
+import { canSolve, nextUp } from './solve.js';
+import { ReadSheet, SentSheet, SolveSheet } from './StudentSheets.jsx';
 import { TeamCoding } from './TeamCoding.jsx';
 import { TopicFold } from './TopicFold.jsx';
 
@@ -18,7 +19,8 @@ const CHIPS = [['todo', 'To solve'], ['waiting', 'Waiting'], ['solved', 'Solved'
 const groupOf = (item) => (item.status === 'solved' ? 'solved' : item.status === 'waiting' ? 'waiting' : 'todo');
 
 function Problem({ item, onShow }) {
-  const canSend = !item.auto && item.status !== 'solved' && item.status !== 'waiting';
+  // Screenshots are no longer taken: a problem without tests waits until faculty add some.
+  const closed = !item.auto && !item.codeCheck && item.status !== 'solved' && item.status !== 'waiting';
   return (
     <div className="tm-line cd-mine" data-tap onClick={pressMain}>
       <Code aria-hidden="true" />
@@ -28,22 +30,23 @@ function Problem({ item, onShow }) {
           {item.written ? 'Written by your faculty' : item.platform} · from {item.from}{item.fromLead && item.from !== 'you' ? ' (lead)' : ''}
           {item.due && item.status !== 'solved' ? ` · due ${shortDay(item.due)}` : ''}
         </small>
-        {item.status === 'rejected' && item.reason && <small className="tm-blocked">Sent back: {item.reason}</small>}
+        {item.status === 'rejected' && item.reason && <small className="tm-blocked">{item.result ? 'Last try' : 'Sent back'}: {item.reason}</small>}
       </div>
       <div className="tm-flags">
         {item.isNew && <Tag kind="info">New</Tag>}
         {item.overdue && <Tag kind="bad">Overdue</Tag>}
         {item.status === 'solved' && item.late && <Tag kind="warn">Late</Tag>}
         {item.status === 'solved' && <Tag kind="good" icon={Check}>Completed</Tag>}
-        {(item.status === 'waiting' || item.status === 'rejected') && <StatusTag status={item.status} stage={item.stage} />}
-        {item.status === 'open' && <Tag icon={Star}>{item.xp} XP when {item.auto ? 'solved' : 'confirmed'}</Tag>}
+        {item.status === 'rejected' && item.result ? <Tag kind="warn">Try again</Tag> : (item.status === 'waiting' || item.status === 'rejected') && <StatusTag status={item.status} stage={item.stage} />}
+        {item.status === 'open' && !closed && <Tag icon={Star}>{item.xp} XP when {item.auto ? 'solved' : 'every test passes'}</Tag>}
+        {closed && <Tag>Not open for submitting yet</Tag>}
         {item.status === 'solved' && item.earned > 0 && <Tag kind="info" icon={Star}>+{item.earned} XP</Tag>}
         {item.status === 'solved' && item.auto && !item.earned && <Tag>Solved before it was added, no XP</Tag>}
       </div>
       <div className="tm-actions">
         {item.description && <button type="button" className="btn btn-soft btn-sm" data-main onClick={() => onShow('read', item)} aria-label={`Read ${item.title}`}><BookOpen aria-hidden="true" />Read</button>}
         <OpenLink item={item} main={!item.description} />
-        {canSend && <button type="button" className="btn btn-soft btn-sm" onClick={() => onShow('upload', item)} aria-label={`I solved ${item.title}`}><Upload aria-hidden="true" />I solved it</button>}
+        {canSolve(item) && <button type="button" className="btn btn-primary btn-sm clay" onClick={() => onShow('solve', item)} aria-label={`Solve ${item.title}`}><Play aria-hidden="true" />Solve</button>}
         {!item.auto && item.status === 'waiting' && <button type="button" className="btn btn-soft btn-sm" onClick={() => onShow('sent', item)} aria-label={`See what I sent for ${item.title}`}><Image aria-hidden="true" />See what I sent</button>}
       </div>
     </div>
@@ -138,6 +141,7 @@ export function Practice() {
   const view = team ? tab : 'mine';
   const show = (kind, item) => setPanel({ kind, item });
   const close = () => setPanel(null);
+  const upNext = panel?.kind === 'solve' ? nextUp(items, panel.item) : null;
 
   return (
     <>
@@ -192,15 +196,13 @@ export function Practice() {
       {view === 'shots' && (
         <>
           <Review onChanged={load} />
-          <p className="ex-note">You check problems a lead assigned, then your faculty confirm them. Problems your faculty assigned, and your own screenshots, go straight to faculty.</p>
+          <p className="ex-note">You check problems a lead assigned, then your faculty confirm them. Problems your faculty assigned go straight to faculty.</p>
         </>
       )}
       {connecting && data && <Connect handle={data.handle} onClose={() => setConnecting(false)} onSaved={setData} />}
-      {panel?.kind === 'read' && <ReadSheet item={panel.item} onClose={close} onSolved={() => show('upload', panel.item)} />}
-      {panel?.kind === 'upload' && (
-        <UploadSheet key={panel.item.id} item={panel.item} onClose={close} onSaved={(next) => { setData(next); close(); toast('Sent for a check'); }} />
-      )}
-      {panel?.kind === 'sent' && <SentSheet item={panel.item} onClose={close} onReplace={() => show('upload', panel.item)} />}
+      {panel?.kind === 'read' && <ReadSheet item={panel.item} onClose={close} onSolve={() => show('solve', panel.item)} />}
+      {panel?.kind === 'solve' && <SolveSheet key={panel.item.id} item={panel.item} onClose={close} onJudged={setData} onNext={upNext ? () => show('solve', upNext) : undefined} />}
+      {panel?.kind === 'sent' && <SentSheet item={panel.item} onClose={close} />}
     </>
   );
 }

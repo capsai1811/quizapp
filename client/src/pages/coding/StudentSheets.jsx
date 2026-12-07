@@ -1,122 +1,266 @@
-// A student's panels: read a problem, upload screenshots of a solve, and see what was sent.
-import { Check, ImagePlus, Send, Upload, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+// A student's panels: read a problem, solve one in the editor (judged on Submit), and see what was sent.
+import { ArrowRight, Check, ChevronDown, Play, RotateCcw, Send } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { API, api } from '../../api/client.js';
-import { Sheet, SheetActions } from '../../components/Sheet.jsx';
-import { ErrorNote, Field } from '../../components/ui.jsx';
-import { MAX_PICTURES, preparePicture } from './pictures.js';
+import { Sheet } from '../../components/Sheet.jsx';
+import { ErrorNote } from '../../components/ui.jsx';
 import { OpenLink } from './parts.jsx';
+import { marks, runPython } from './runPython.js';
+import { canSolve, KEYS } from './solve.js';
 
-export function ReadSheet({ item, onClose, onSolved }) {
-  const canSend = !item.auto && item.status !== 'solved' && item.status !== 'waiting';
+// The editor is only fetched when a problem is opened to solve.
+const CodeEditor = lazy(() => import('./CodeEditor.jsx'));
+
+export function ReadSheet({ item, onClose, onSolve }) {
   return (
     <Sheet title={item.title} onClose={onClose}>
       <p className="cd-text">{item.description}</p>
       <div className="tm-actions">
         {item.url && <OpenLink item={item} />}
-        {canSend && <button type="button" className="btn btn-primary btn-sm clay" onClick={onSolved}><Upload aria-hidden="true" />I solved it</button>}
+        {canSolve(item) && <button type="button" className="btn btn-primary btn-sm clay" onClick={onSolve}><Play aria-hidden="true" />Solve</button>}
       </div>
     </Sheet>
   );
 }
 
-export function UploadSheet({ item, onClose, onSaved }) {
-  const [pictures, setPictures] = useState([]);
-  const [url, setUrl] = useState(item.proofUrl ?? '');
-  const [note, setNote] = useState(item.note ?? '');
-  const [code, setCode] = useState('');
+const draftKey = (item) => `quiz.code.${item.id}`;
+const readDraft = (item) => {
+  try {
+    return localStorage.getItem(draftKey(item)) ?? '';
+  } catch {
+    return '';
+  }
+};
+
+const TITLES = { accepted: 'Accepted', wrong: 'Wrong answer', slow: 'Too slow', error: 'Error in your code' };
+
+/** What the judge said: one square per test, and what can be shown of the first that failed. */
+function Verdict({ result, item, onNext }) {
+  const late = result.kind === 'accepted' && item.status === 'waiting';
+  const miss = result.at ? result.tests[result.at - 1] : null;
+  return (
+    <div className={`cd-verdict ${result.kind}`} role="status">
+      <strong>{TITLES[result.kind]}</strong>
+      <div className="cd-dots" aria-label={`${result.tests.filter((test) => test.ok).length} of ${result.tests.length} tests passed`}>
+        {result.tests.map((test, i) => <i key={i} className={test.ok ? 'ok' : i + 1 === result.at ? 'no' : ''} title={`${test.example ? 'Example' : 'Hidden'} test ${i + 1}`}>{test.ok ? '✓' : i + 1 === result.at ? '✕' : i + 1}</i>)}
+      </div>
+      {result.kind === 'accepted' && !late && item.earned > 0 && <span className="cd-gain">+{item.earned} XP</span>}
+      {late && <small>Every test passed. The deadline had passed, so your faculty approve it before the XP.</small>}
+      {result.kind === 'accepted' && !late && <small>Every test passed. This one is done.</small>}
+      {result.text && <small>{result.text}{miss && !miss.example ? '. Its input stays hidden.' : '.'}</small>}
+      {miss?.example && (
+        <div className="cd-run no">
+          <div><small>Input</small><pre>{miss.input || '(nothing)'}</pre></div>
+          <div><small>Expected</small><pre>{miss.want}</pre></div>
+          <div><small>Your output</small><pre>{miss.got || '(nothing printed)'}</pre></div>
+        </div>
+      )}
+      {miss && !miss.example && miss.error && <pre className="cd-err">{miss.error}</pre>}
+      {result.kind === 'accepted' && onNext && <button type="button" className="btn btn-primary btn-sm clay cd-next" onClick={onNext}>Next problem<ArrowRight aria-hidden="true" /></button>}
+    </div>
+  );
+}
+
+/** Two rows of big symbol keys over a phone's keyboard. They never take the focus, so the keyboard stays up. */
+function KeyRows({ onKey }) {
+  return (
+    <div className="cd-keys" role="group" aria-label="Symbol keys">
+      {KEYS.flat().map((key) => (
+        <button key={key} type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => onKey(key)} aria-label={key === 'Tab' ? 'Tab, four spaces' : `Type ${key}`}>{key}</button>
+      ))}
+    </div>
+  );
+}
+
+/** On a phone the sheet fits the part of the screen above the keyboard, so the keys sit right on top of it. */
+function useFitAboveKeyboard() {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    const root = document.documentElement.style;
+    const fit = () => {
+      root.setProperty('--vv-h', `${vv.height}px`);
+      root.setProperty('--vv-top', `${vv.offsetTop}px`);
+    };
+    fit();
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    return () => {
+      vv.removeEventListener('resize', fit);
+      vv.removeEventListener('scroll', fit);
+      root.removeProperty('--vv-h');
+      root.removeProperty('--vv-top');
+    };
+  }, []);
+}
+
+/**
+ * Write Python, try it here on the examples or your own input, then Submit: the server runs every test.
+ * On a phone it is a focus mode: the problem folds into a strip and, while typing, only the code, Run,
+ * Submit and the symbol keys show.
+ */
+export function SolveSheet({ item, onClose, onJudged, onNext }) {
+  const [code, setCode] = useState(() => readDraft(item));
+  const [size, setSize] = useState(14);
+  const [mine, setMine] = useState('');
+  const [runs, setRuns] = useState(null); // [{ input, want?, out, error?, ok? }]
+  const [state, setState] = useState(''); // '', 'loading', 'running'
   const [busy, setBusy] = useState(false);
-  const [reading, setReading] = useState(false);
+  const [now, setNow] = useState(item);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [typing, setTyping] = useState(false);
+  const [problem, setProblem] = useState(false);
+  const editor = useRef(null);
+  // What this page noticed since the last Submit; sent along as a hint for faculty, never trusted.
+  const seen = useRef({ pastes: 0, away: 0 });
 
-  // The little previews are freed when the panel closes.
-  const held = useRef([]);
-  held.current = pictures;
-  useEffect(() => () => held.current.forEach((picture) => URL.revokeObjectURL(picture.preview)), []);
+  useFitAboveKeyboard();
+  useEffect(() => {
+    const away = () => { seen.current.away += 1; };
+    window.addEventListener('blur', away);
+    return () => window.removeEventListener('blur', away);
+  }, []);
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(''), 3000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
-  const choose = async (event) => {
-    const files = [...event.target.files];
-    event.target.value = '';
-    setError(pictures.length + files.length > MAX_PICTURES ? `At most ${MAX_PICTURES} screenshots` : '');
-    setReading(true);
-    for (const file of files.slice(0, MAX_PICTURES - pictures.length)) {
-      try {
-        const picture = await preparePicture(file);
-        setPictures((now) => [...now, picture].slice(0, MAX_PICTURES));
-      } catch (err) {
-        setError(err.message);
-      }
+  // The code is kept on this device until it is accepted, so a closed sheet loses nothing.
+  const keep = (next) => {
+    setCode(next);
+    try {
+      localStorage.setItem(draftKey(item), next);
+    } catch {
+      /* not kept */
     }
-    setReading(false);
   };
-  const drop = (picture) => {
-    URL.revokeObjectURL(picture.preview);
-    setPictures((now) => now.filter((other) => other !== picture));
-    setError('');
+  const blocked = (kind) => {
+    if (kind === 'paste') seen.current.pastes += 1;
+    setNotice(kind === 'paste' ? 'Paste is turned off here. Type your code.' : 'Copying is turned off here.');
+  };
+  const noCopy = (event) => {
+    event.preventDefault();
+    blocked('copy');
   };
 
-  const send = async (event) => {
-    event.preventDefault();
-    if (!pictures.length) return setError('Add at least one screenshot');
+  const run = async (tries) => {
+    setError('');
+    setState('running');
+    try {
+      const results = await runPython(code, tries.map((test) => test.input), (loading) => setState(loading ? 'loading' : 'running'));
+      const ok = tries[0].want === undefined ? [] : marks(results, tries.map((test) => test.want));
+      setRuns(tries.map((test, i) => ({ ...test, ...results[i], ok: ok[i] })));
+    } catch (err) {
+      setError(err.message);
+    }
+    setState('');
+  };
+
+  const submit = async () => {
     setBusy(true);
     setError('');
     try {
-      const body = { pictures: pictures.map(({ data, source }) => ({ data, source })), url, note, ...(code.trim() ? { code } : {}) };
-      onSaved(await api(`/practice/problems/${item.id}/solved`, { method: 'POST', body }));
+      const data = await api(`/practice/problems/${item.id}/solved`, { method: 'POST', body: { code, ...seen.current } });
+      seen.current = { pastes: 0, away: 0 };
+      const next = data.items.find((row) => row.id === item.id) ?? now;
+      setNow(next);
+      if (!next.result) setError('The check could not run. Submit again in a moment.');
+      if (next.result?.kind === 'accepted') {
+        try {
+          localStorage.removeItem(draftKey(item));
+        } catch {
+          /* nothing to tidy */
+        }
+      }
+      onJudged(data);
     } catch (err) {
       setError(err.message);
-      setBusy(false);
     }
-    return undefined;
+    setBusy(false);
   };
 
+  const open = canSolve(now);
+  const passed = runs?.filter((r) => r.ok).length ?? 0;
+  const checked = runs?.filter((r) => r.ok !== undefined).length ?? 0;
+  const hidden = Math.max(0, (item.testCount ?? 0) - item.examples.length);
+  const idle = busy || Boolean(state);
+  const focus = (yes) => {
+    setTyping(yes);
+    if (yes) setProblem(false);
+  };
   return (
-    <Sheet title={item.title} onClose={onClose} busy={busy}>
-      <form className="form" onSubmit={send} noValidate>
-        {item.codeCheck && (
-          <>
-            <label className="field">
-              Your code (Python)
-              <textarea className="area neu-in cd-code" value={code} onChange={(e) => setCode(e.target.value)} maxLength={20000} rows={7} spellCheck={false} autoCapitalize="off" autoCorrect="off" />
-            </label>
-            <p className="ex-note">Paste the code from your screenshot. It is run on your faculty's test cases; your name and roll number printed first are fine.</p>
-          </>
-        )}
-        {pictures.length < MAX_PICTURES && (
-          <label className="cd-drop">
-            <ImagePlus aria-hidden="true" />
-            {reading ? 'Reading…' : 'Choose screenshots'}
-            <small>Up to {MAX_PICTURES} · PNG, JPG or WebP</small>
-            <input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={choose} disabled={busy || reading} />
-          </label>
-        )}
-        {pictures.length > 0 && (
-          <ul className="cd-thumbs">
-            {pictures.map((picture, at) => (
-              <li key={picture.preview}>
-                <img src={picture.preview} alt={`Screenshot ${at + 1}: ${picture.name}`} />
-                <button type="button" onClick={() => drop(picture)} disabled={busy} aria-label={`Remove screenshot ${at + 1}`}><X /></button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <Field label="Link (optional)"><input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" maxLength={500} placeholder="Your submission, if the site has one" /></Field>
-        <Field label="Note (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} /></Field>
-        <p className="ex-note">
-          {item.overdue
-            ? `The deadline has passed. This is late work: your faculty must approve it before you get ${item.xp} XP.`
-            : `${item.fromLead && item.from !== 'you' ? 'Your team lead looks first, then your faculty. ' : 'Your faculty looks at these. '}You get ${item.xp} XP when faculty confirm.`}
-        </p>
-        <ErrorNote>{error}</ErrorNote>
-        <SheetActions onCancel={onClose} busy={busy}>
-          <button type="submit" className="btn btn-primary clay" disabled={busy || reading}><Send aria-hidden="true" />{busy ? 'Sending…' : 'Send for check'}</button>
-        </SheetActions>
-      </form>
+    <Sheet title={item.title} onClose={onClose} busy={busy} wide className={`cd-focus${typing ? ' typing' : ''}`}>
+      <div className="cd-solve">
+        <div className="cd-probwrap">
+          <button type="button" className="cd-strip" aria-expanded={problem} onClick={() => setProblem((open) => !open)}>
+            <span>{item.description?.split('\n')[0] || 'The problem'}</span>
+            <small>{problem ? 'Hide' : 'Show'}<ChevronDown aria-hidden="true" /></small>
+          </button>
+          <div className={`cd-statement${problem ? ' open' : ''}`} onCopy={noCopy} onCut={noCopy} onContextMenu={(e) => e.preventDefault()}>
+            {item.description && <p className="cd-text">{item.description}</p>}
+            {item.examples.length > 0 && (
+              <div className="cd-examples">
+                {item.examples.map((ex, i) => (
+                  <div key={i}><small>Example {i + 1} input</small><pre>{ex.input || '(nothing)'}</pre><small>Output</small><pre>{ex.output}</pre></div>
+                ))}
+              </div>
+            )}
+            {hidden > 0 && <p className="cd-hidden">+ {hidden} hidden {hidden === 1 ? 'test runs' : 'tests run'} when you submit. You see whether each passed, not its input.</p>}
+            <p className="ex-note">
+              {item.overdue
+                ? `The deadline has passed: if every test passes, your faculty approve it before you get ${item.xp} XP.`
+                : `Every test passed gives you ${item.xp} XP straight away. Printing your name and roll number first is fine.`}
+            </p>
+          </div>
+        </div>
+        <div className="cd-codebox" style={{ '--cd-size': `${size}px` }}>
+          <div className="cd-bar">
+            <span>Python 3</span>
+            <button type="button" className="btn btn-soft btn-sm" onClick={() => setSize((s) => Math.max(11, s - 1))} aria-label="Smaller text">A−</button>
+            <button type="button" className="btn btn-soft btn-sm" onClick={() => setSize((s) => Math.min(22, s + 1))} aria-label="Bigger text">A+</button>
+            <button type="button" className="btn btn-soft btn-sm" disabled={!open || busy || !code} onClick={() => window.confirm('Clear your code and start again?') && keep('')}><RotateCcw aria-hidden="true" />Reset code</button>
+          </div>
+          <div className="cd-editwrap">
+            <Suspense fallback={<div className="cd-cm cd-cm-wait">Loading the editor…</div>}>
+              <CodeEditor ref={editor} value={code} onChange={keep} onBlocked={blocked} onFocus={focus} disabled={!open || busy} label="Your code (Python)" />
+            </Suspense>
+            {notice && <p className="cd-notice" role="alert">{notice}</p>}
+          </div>
+          <small className="cd-help">Enter keeps the indent · brackets and quotes close themselves · Tab indents · Ctrl+/ comments a line · saved on this device as you type</small>
+          <label className="field cd-owninput">Your own input (optional)<textarea className="area neu-in cd-mono" value={mine} onChange={(e) => setMine(e.target.value)} rows={2} maxLength={2000} disabled={busy} /></label>
+          <div className="tm-actions cd-runbar">
+            {now.tries > 0 && <small className="ex-note">Submitted {now.tries} {now.tries === 1 ? 'time' : 'times'}</small>}
+            {item.examples.length > 0 && <button type="button" className="btn btn-soft btn-sm" disabled={idle || !code.trim()} onClick={() => run(item.examples.map((ex) => ({ input: ex.input, want: ex.output })))}><Play aria-hidden="true" />Run examples</button>}
+            <button type="button" className="btn btn-soft btn-sm cd-myrun" disabled={idle || !code.trim()} onClick={() => run([{ input: mine }])}><Play aria-hidden="true" />Run with my input</button>
+            {open && <button type="button" className="btn btn-primary clay" disabled={idle || !code.trim()} onClick={submit}><Send aria-hidden="true" />{busy ? 'Checking…' : 'Submit'}</button>}
+          </div>
+          {open && <KeyRows onKey={(key) => editor.current?.type(key)} />}
+          {state && <p className="ex-note" role="status">{state === 'loading' ? 'Starting Python (only the first time)…' : 'Running…'}</p>}
+          {busy && <p className="ex-note" role="status">Running every test on the server…</p>}
+          <ErrorNote>{error}</ErrorNote>
+          {!busy && now.result && <Verdict result={now.result} item={now} onNext={onNext} />}
+          {runs && (
+            <div className="cd-runs" aria-live="polite">
+              {checked > 0 && <strong>Examples: {passed} of {checked} right</strong>}
+              {runs.map((r, i) => (
+                <div key={i} className={`cd-run${r.ok === true ? ' ok' : r.ok === false || r.error ? ' no' : ''}`}>
+                  <div><small>Input</small><pre>{r.input || '(nothing)'}</pre></div>
+                  {r.want !== undefined && <div><small>Expected</small><pre>{r.want}</pre></div>}
+                  <div><small>Your output</small><pre>{r.error ? `${r.out}Error: ${r.error}` : r.out || '(nothing printed)'}</pre></div>
+                </div>
+              ))}
+              <small className="ex-note">This ran on your device. Submit runs every test, hidden ones too, on the server.</small>
+            </div>
+          )}
+        </div>
+      </div>
     </Sheet>
   );
 }
 
-export function SentSheet({ item, onClose, onReplace }) {
+export function SentSheet({ item, onClose }) {
   return (
     <Sheet title={item.title} onClose={onClose}>
       <p className="ex-note">
@@ -130,7 +274,6 @@ export function SentSheet({ item, onClose, onReplace }) {
       {!item.shots.length && <p className="ex-note">No screenshot is kept for this one.</p>}
       {item.note && <p className="cd-text">{item.note}</p>}
       {item.proofUrl && <a className="cd-proof" href={item.proofUrl} target="_blank" rel="noopener noreferrer">{item.proofUrl.replace(/^https?:\/\//, '')}</a>}
-      <button type="button" className="btn btn-soft btn-sm self-start" onClick={onReplace}><Upload aria-hidden="true" />Send different screenshots</button>
     </Sheet>
   );
 }

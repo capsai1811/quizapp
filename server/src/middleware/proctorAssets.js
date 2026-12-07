@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import express from 'express';
 
 const KEEP = 'public, max-age=31536000, immutable';
-const WASM = /^\/\d[\d.]*\/wasm\/[\w-]+\.wasm$/;
+const WASM = /^\/\d[\d.]*\/(?:wasm\/)?[\w.-]+\.wasm$/;
 
 export function proctorAssets(dir) {
   const plain = express.static(dir, { index: false, redirect: false, setHeaders: (res) => res.setHeader('Cache-Control', KEEP) });

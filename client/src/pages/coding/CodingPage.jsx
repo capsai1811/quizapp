@@ -1,4 +1,4 @@
-// Faculty: the problem list by topic, who has each problem, the screenshots students send, and late work.
+// Faculty: the problem list by topic, who has each problem, the results of what students send, and late work.
 import { ArrowRightLeft, CalendarClock, Code, FolderPlus, Pencil, Plus, Trash2, Upload, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
@@ -88,7 +88,7 @@ export function CodingPage() {
   return (
     <>
       <PageHeader
-        eyebrow={data ? `${plural(data.problems.length, 'problem')} · ${plural(data.toCheck, 'screenshot')} waiting` : 'Faculty'}
+        eyebrow={data ? `${plural(data.problems.length, 'problem')} · ${data.toCheck} waiting for you` : 'Faculty'}
         title="Coding"
         action={(
           <div className="tm-actions">
@@ -103,7 +103,7 @@ export function CodingPage() {
       {data && (
         <div className="tabs neu-in cd-tabs" role="tablist" aria-label="Coding">
           <button type="button" role="tab" aria-selected={tab === 'problems'} onClick={() => setTab('problems')}>Problems</button>
-          <button type="button" role="tab" aria-selected={tab === 'shots'} onClick={() => setTab('shots')}>Screenshots{data.toCheck > 0 ? ` · ${data.toCheck}` : ''}</button>
+          <button type="button" role="tab" aria-selected={tab === 'shots'} onClick={() => setTab('shots')}>Results{data.toCheck > 0 ? ` · ${data.toCheck}` : ''}</button>
           <button type="button" role="tab" aria-selected={tab === 'late'} onClick={() => setTab('late')}>Late work{data.late > 0 ? ` · ${data.late}` : ''}</button>
         </div>
       )}

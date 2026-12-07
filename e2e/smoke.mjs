@@ -4,7 +4,8 @@
 // Needs a MySQL server where *_test databases may be created and dropped:
 //   TEST_DATABASE_URL=mysql://root@127.0.0.1:3399 node e2e/smoke.mjs [screenshot-folder]
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import mysql from 'mysql2/promise';
@@ -1893,16 +1894,34 @@ const drawn = async (width, height, block) => {
   return Buffer.from(data, 'base64');
 };
 const small = { name: 'code.png', mimeType: 'image/png', buffer: await drawn(640, 400, 80) };
-/** A screenshot of code as a student's editor might show it, for the screenshot reader. */
-const typed = async (text) => {
-  const page = await browser.newPage({ viewport: { width: 720, height: 360 } });
-  await page.setContent('<pre style="margin:0;padding:24px;font:22px/1.5 monospace;background:#1e1e2e;color:#f0f0f0"></pre>');
-  await page.locator('pre').evaluate((pre, value) => { pre.textContent = value; }, text);
-  const buffer = await page.screenshot();
-  await page.close();
-  return { name: 'editor.png', mimeType: 'image/png', buffer };
+/**
+ * Work sent as screenshots before the page stopped taking them, written into the database the way the old upload
+ * wrote it: it still has to be reviewed, decided, kept and paid out as before.
+ */
+const sendShots = async (who, regId, title, files, extra = {}) => {
+  const [[problem]] = await db.query('SELECT id FROM coding_problems WHERE title = ?', [title]);
+  const uid = await userId(regId);
+  const [[due]] = await db.query("SELECT DATE_FORMAT(due_on, '%Y-%m-%d') AS due FROM coding_assignments WHERE problem_id = ? AND user_id = ?", [problem.id, uid]);
+  const late = due?.due && new Intl.DateTimeFormat('en-CA', { timeZone: config.timeZone }).format(new Date()) > due.due ? 1 : 0;
+  const at = new Date(Math.floor(Date.now() / 1000) * 1000);
+  await db.query(
+    `INSERT INTO coding_solves (problem_id, user_id, status, proof_url, note, sent_at, late) VALUES (?, ?, 'waiting', ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE status = 'waiting', proof_url = VALUES(proof_url), note = VALUES(note), sent_at = VALUES(sent_at), late = VALUES(late), reason = NULL,
+                             solved_at = NULL, decided_by = NULL, decided_at = NULL, faculty_only = 0, lead_checked_by = NULL, lead_checked_at = NULL`,
+    [problem.id, uid, extra.url ?? null, extra.note ?? null, at, late],
+  );
+  await db.query('DELETE FROM coding_shots WHERE problem_id = ? AND user_id = ?', [problem.id, uid]);
+  mkdirSync(join(fileDir, 'coding'), { recursive: true });
+  for (const [position, file] of files.entries()) {
+    const name = `${problem.id}-${uid}-${randomBytes(9).toString('hex')}.png`;
+    writeFileSync(join(fileDir, 'coding', name), file.buffer);
+    await db.query(
+      'INSERT INTO coding_shots (problem_id, user_id, position, stored_name, mime, bytes, file_hash) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [problem.id, uid, position, name, 'image/png', file.buffer.length, createHash('sha256').update(file.buffer).digest('hex')],
+    );
+  }
+  await who.reload();
 };
-const big = { name: 'full-screen.png', mimeType: 'image/png', buffer: await drawn(2200, 1400, 2) };
 
 await check('faculty add problems by link or written, and assign from the list', async () => {
   const page = await asFaculty();
@@ -1910,7 +1929,7 @@ await check('faculty add problems by link or written, and assign from the list',
   await page.getByRole('heading', { name: 'No problems yet' }).waitFor();
   for (const [url, title, hint] of [
     ['codeforces.com/problemset/problem/4/A', 'Watermelon', 'Codeforces: checked automatically, 15 XP'],
-    ['leetcode.com/problems/two-sum', 'Two Sum', 'Screenshot, then confirmed by hand, 15 XP'],
+    ['leetcode.com/problems/two-sum', 'Two Sum', 'Judged on its test cases, 15 XP'],
   ]) {
     await page.getByRole('button', { name: 'Add problem' }).click();
     await sheet(page).getByLabel('Problem link').fill(url);
@@ -1924,7 +1943,7 @@ await check('faculty add problems by link or written, and assign from the list',
   await sheet(page).getByRole('button', { name: 'Add to my list' }).click();
   await sheet(page).getByText('Give it a title').waitFor();
   await sheet(page).getByLabel('Title').fill('Even or odd');
-  await sheet(page).getByLabel('Problem', { exact: true }).fill('Read a number and print Even or Odd.\n\nInput: 7\nOutput: Odd <b>not bold</b>');
+  await sheet(page).getByLabel('Problem', { exact: true }).fill('Read a number and print Even or Odd. <b>not bold</b>');
   await inside(sheet(page).locator('.sheet-body'), 'written problem form');
   await shot(page, 'coding-write');
   await sheet(page).getByRole('button', { name: 'Add to my list' }).click();
@@ -1985,31 +2004,16 @@ await check('a student connects Codeforces and a solve adds 15 XP', async () => 
   await solver.getByText('1 of 3 problems solved · 15 XP from coding').waitFor();
 });
 
-await check('a written problem is read as plain text, and screenshots are sent', async () => {
+await check('a written problem is read as plain text; with no tests it is not open, and earlier screenshots are kept', async () => {
   await solver.getByRole('button', { name: 'Read Even or odd' }).click();
   await sheet(solver).getByText('<b>not bold</b>', { exact: false }).waitFor();
-  await sheet(solver).getByRole('button', { name: 'I solved it' }).click();
-  await sheet(solver).getByRole('button', { name: 'Send for check' }).click();
-  await sheet(solver).getByText('Add at least one screenshot').waitFor();
-  const choose = sheet(solver).locator('input[type=file]');
-  await choose.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
-  await sheet(solver).getByText('Choose PNG, JPG or WebP pictures').waitFor();
-  await choose.setInputFiles({ name: 'fake.png', mimeType: 'image/png', buffer: Buffer.alloc(400 * 1024, 7) });
-  await sheet(solver).getByText('fake.png is not a picture this browser can open').waitFor();
-  await choose.setInputFiles([small, big]);
-  await sheet(solver).locator('.cd-thumbs li').nth(1).waitFor();
-  assert.ok((await loaded(sheet(solver).locator('.cd-thumbs img').first())) > 0, 'the preview shows');
-  await inside(sheet(solver).locator('.sheet-body'), 'upload form');
-  await sheet(solver).getByLabel('Note (optional)').fill('Used the % operator');
-  await shot(solver, 'coding-upload');
-  await sheet(solver).getByRole('button', { name: 'Send for check' }).click();
+  assert.equal(await sheet(solver).getByRole('button', { name: 'Solve' }).count(), 0, 'no tests: nothing to submit');
+  await sheet(solver).getByRole('button', { name: 'Close' }).click();
+  await mineRow('Even or odd').getByText('Not open for submitting yet').waitFor();
+  await sendShots(solver, '22CS091', 'Even or odd', [small, small], { note: 'Used the % operator' });
   await mineRow('Even or odd').getByText('With your team lead').waitFor();
-
-  const [rows] = await db.query('SELECT mime, bytes, source_hash AS source FROM coding_shots WHERE user_id = ? ORDER BY position', [mohanId]);
-  assert.deepEqual(rows.map((row) => row.mime), ['image/png', 'image/jpeg'], 'the small one as it is, the big one shrunk');
-  assert.equal(rows[0].bytes, small.buffer.length);
-  assert.ok(rows[1].bytes <= 600 * 1024 && big.buffer.length > 600 * 1024, `shrunk from ${big.buffer.length} to ${rows[1].bytes}`);
-  assert.match(rows[0].source, /^[0-9a-f]{64}$/);
+  const [rows] = await db.query('SELECT mime, bytes FROM coding_shots WHERE user_id = ? ORDER BY position', [mohanId]);
+  assert.deepEqual(rows.map((row) => [row.mime, row.bytes]), [['image/png', small.buffer.length], ['image/png', small.buffer.length]]);
   assert.equal(readdirSync(join(fileDir, 'coding')).length, 2);
 
   await solver.getByRole('button', { name: 'See what I sent for Even or odd' }).click();
@@ -2041,10 +2045,7 @@ await check('the lead looks first and passes it on; only faculty give the 15 XP'
 
   await solver.reload();
   await mineRow('Even or odd').getByText('Sent back: The result line is cut off').waitFor();
-  await solver.getByRole('button', { name: 'I solved Even or odd' }).click();
-  await sheet(solver).locator('input[type=file]').setInputFiles(small);
-  await sheet(solver).locator('.cd-thumbs li').waitFor();
-  await sheet(solver).getByRole('button', { name: 'Send for check' }).click();
+  await sendShots(solver, '22CS091', 'Even or odd', [small]);
   await mineRow('Even or odd').getByText('With your team lead').waitFor();
 
   await lead.reload();
@@ -2062,7 +2063,7 @@ await check('the lead looks first and passes it on; only faculty give the 15 XP'
 
   const page = await asFaculty(375);
   await page.goto(`${origin}/faculty/coding`);
-  await tabOf(page, 'Screenshots · 1').click();
+  await tabOf(page, 'Results · 1').click();
   await page.locator('.cd-card').getByText(/Checked by Lata Lead \(team lead\)/).waitFor();
   await overflow(page);
   await shot(page, 'coding-faculty-checked');
@@ -2081,17 +2082,14 @@ await check('faculty see a copied file, confirm, and undo with the XP taken back
  
   const lead = await asStudent('22CS090');
   await lead.goto(`${origin}/student/coding`);
-  await lead.getByRole('button', { name: 'I solved Even or odd' }).click();
-  await sheet(lead).locator('input[type=file]').setInputFiles(small);
-  await sheet(lead).locator('.cd-thumbs li').waitFor();
-  await sheet(lead).getByRole('button', { name: 'Send for check' }).click();
+  await sendShots(lead, '22CS090', 'Even or odd', [small]);
   await lead.locator('.cd-mine', { hasText: 'Even or odd' }).getByText('With your faculty').waitFor();
   await done(lead);
 
   const before = await xpOf(lataId);
   const page = await asFaculty();
   await page.goto(`${origin}/faculty/coding`);
-  await tabOf(page, 'Screenshots · 1').click();
+  await tabOf(page, 'Results · 1').click();
   const card = page.locator('.cd-card', { hasText: 'Lata Lead' });
   await card.getByText('Same file as Mohan Member').waitFor();
   assert.ok((await loaded(card.locator('.cd-pic img'))) > 0, 'faculty can see it');
@@ -2102,7 +2100,7 @@ await check('faculty see a copied file, confirm, and undo with the XP taken back
   await page.getByRole('button', { name: /^Confirmed/ }).click();
   page.once('dialog', (dialog) => dialog.accept());
   await page.getByRole('button', { name: 'Undo Even or odd for Lata Lead' }).click();
-  await tabOf(page, 'Screenshots · 1').waitFor();
+  await tabOf(page, 'Results · 1').waitFor();
   assert.equal(await xpOf(lataId), before);
 
   await page.getByRole('tab', { name: 'Problems' }).click();
@@ -2134,11 +2132,6 @@ for (const width of [320, 375, 768, 1280]) {
       await shot(page, `coding-${mode}`);
       await page.getByRole('button', { name: /^Read Verylong/ }).click();
       await inside(sheet(page).locator('.sheet-body'), 'read panel');
-      await sheet(page).getByRole('button', { name: 'I solved it' }).click();
-      await sheet(page).locator('input[type=file]').setInputFiles([small, small, small]);
-      await sheet(page).locator('.cd-thumbs li').nth(2).waitFor();
-      await inside(sheet(page).locator('.sheet-body'), 'upload panel');
-      await shot(page, `coding-upload-${mode}`);
       await sheet(page).getByRole('button', { name: 'Close' }).click();
       await page.getByRole('tab', { name: /team$/i }).click();
       await page.locator('.cd-who').first().waitFor();
@@ -2162,7 +2155,7 @@ for (const width of [320, 375, 768, 1280]) {
       await staff.locator('.cd-problem').first().waitFor();
       await overflow(staff);
       await shot(staff, `coding-faculty-${mode}`);
-      await staff.getByRole('tab', { name: /^Screenshots/ }).click();
+      await staff.getByRole('tab', { name: /^Results/ }).click();
       await staff.getByRole('button', { name: /^With team leads/ }).click();
       await staff.locator('.cd-card').first().waitFor();
       await overflow(staff);
@@ -2703,11 +2696,8 @@ await check('late work is not accepted until faculty approve it in the Late work
   if (await student.getByRole('button', { name: 'Beta topic', exact: true }).getAttribute('aria-expanded') === 'false') await student.getByRole('button', { name: 'Beta topic', exact: true }).click();
   await mine.getByText('Overdue').waitFor();
   await overflow(student);
-  await student.getByRole('button', { name: 'I solved Beta topic problem' }).click();
-  await sheet(student).getByText(/This is late work/).waitFor();
-  await sheet(student).locator('input[type=file]').setInputFiles(small);
-  await sheet(student).locator('.cd-thumbs li').waitFor();
-  await sheet(student).getByRole('button', { name: 'Send for check' }).click();
+  await sendShots(student, 'TMB002', 'Beta topic problem', [small]);
+  if (await student.getByRole('button', { name: 'Beta topic', exact: true }).getAttribute('aria-expanded') === 'false') await student.getByRole('button', { name: 'Beta topic', exact: true }).click();
   await mine.getByText('Late: waiting for approval').waitFor();
   await overflow(student);
   await shot(student, 'late-student');
@@ -2794,7 +2784,7 @@ await check('faculty search, group and step through screenshots beside the probl
   }
   const page = await asFaculty(375);
   await page.goto(`${origin}/faculty/coding`);
-  await page.getByRole('tab', { name: /^Screenshots/ }).click();
+  await page.getByRole('tab', { name: /^Results/ }).click();
   await page.getByLabel('Search').fill('tmb002');
   await until('one card', async () => (await page.locator('.cd-card').count()) === 1 && (await page.locator('.cd-card').innerText()).includes('TMB002'));
   await page.getByRole('button', { name: 'Clear filters' }).click();
@@ -2873,41 +2863,49 @@ await check('faculty: teams, a student profile with XP by hand, test cases, and 
   await sheet(page).getByRole('button', { name: 'Add a test case' }).click();
   await sheet(page).getByLabel('Input 1').fill('21');
   await sheet(page).getByLabel('Output 1').fill('42');
+  await sheet(page).getByLabel('Example').check();
   await overflow(page);
   await sheet(page).getByRole('button', { name: 'Add to my list' }).click();
   await sheet(page).waitFor({ state: 'detached' });
   const [[problem]] = await db.query("SELECT id, tests FROM coding_problems WHERE title = 'Double it'");
-  assert.deepEqual(typeof problem.tests === 'string' ? JSON.parse(problem.tests) : problem.tests, [{ input: '21', output: '42' }]);
+  assert.deepEqual(typeof problem.tests === 'string' ? JSON.parse(problem.tests) : problem.tests, [{ input: '21', output: '42', example: true }]);
   await db.query("INSERT INTO coding_assignments (problem_id, user_id, via) VALUES (?, ?, 'chosen')", [problem.id, await userId('22CS091')]);
 
-  // The student pastes their code with the screenshot; the server runs it.
+  // The student types in the editor (pasting is refused), tries the example here, and submits: judged at once.
   const student = await asStudent('22CS091', 375);
   await student.goto(`${origin}/student/coding`);
-  const solved = student.getByRole('button', { name: 'I solved Double it' });
+  const solve = student.getByRole('button', { name: 'Solve Double it' });
   for (const fold of await student.locator('.cd-fold').all()) {
-    if (await solved.count()) break;
+    if (await solve.count()) break;
     if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
   }
-  await solved.click();
-  await sheet(student).getByLabel('Your code (Python)').fill('print("Mohan Member")\nn = int(input())\nprint(n * 2)');
-  // A friend's screenshot of other code: the reader in faculty's browser should notice both.
-  await sheet(student).locator('input[type=file]').setInputFiles(await typed('print("Ravi Teja")\nprint("22CS045")\nn = int(input())\nif n > 0:\n    print("positive")'));
-  await sheet(student).locator('.cd-thumbs li').waitFor();
+  await solve.click();
+  const editor = sheet(student).getByRole('textbox', { name: 'Your code (Python)' });
+  await editor.click();
+  await student.keyboard.insertText('print("a whole answer from somewhere else, all at once")');
+  await sheet(student).getByText('Paste is turned off here. Type your code.').waitFor();
+  assert.equal((await editor.innerText()).trim(), '', 'nothing was let in');
+  await student.keyboard.type('print("Mohan Member")\nn = int(input())\ntwice = n + n\nassert twice == n * 2\nprint(twice)');
+  await sheet(student).getByRole('button', { name: 'Run examples' }).click();
+  await sheet(student).getByText('Examples: 1 of 1 right').waitFor({ timeout: 90_000 });
+  assert.equal(await sheet(student).locator('input[type=file]').count(), 0, 'no screenshots for code');
+  await sheet(student).getByRole('button', { name: 'Submit' }).click();
+  await sheet(student).locator('.cd-verdict.accepted').getByText('+15 XP').waitFor({ timeout: 60_000 });
   await overflow(student);
   await shot(student, 'send-code');
-  await sheet(student).getByRole('button', { name: 'Send for check' }).click();
-  await sheet(student).waitFor({ state: 'detached' });
-  await until('the auto-check', async () => (await db.query('SELECT check_result AS r FROM coding_solves WHERE problem_id = ?', [problem.id]))[0][0]?.r === 'pass', 60_000);
+  const [[solve1]] = await db.query('SELECT status, check_result AS result, tries, pastes FROM coding_solves WHERE problem_id = ?', [problem.id]);
+  assert.deepEqual([solve1.status, solve1.result, solve1.tries, solve1.pastes], ['solved', 'pass', 1, 1]);
 
+  // Nothing waits for faculty: the result is there to read.
   await page.goto(`${origin}/faculty/coding`);
-  await page.getByRole('tab', { name: /^Screenshots/ }).click();
+  await page.getByRole('tab', { name: /^Results/ }).click();
+  await page.getByRole('button', { name: /^Confirmed/ }).click();
   await page.getByLabel('Search').fill('Double it');
   const card = page.locator('.cd-card', { hasText: 'Double it' });
   await card.getByText('Auto-check: 1 of 1 tests passed').waitFor();
+  await card.getByText('Tried to paste 1×').waitFor();
   await card.getByText('See the code and tests').click();
-  await card.getByText('print(n * 2)', { exact: false }).waitFor();
-  await card.getByText('Screenshot shows 22CS045, not 22CS091').waitFor({ timeout: 60_000 });
-  await card.getByText('Screenshot doesn’t match the code').waitFor();
+  await card.locator('.cd-code-view').getByText('print(twice)', { exact: false }).waitFor();
   await overflow(page);
   await shot(page, 'review-autocheck');
   await page.getByText('More filters').click();
@@ -2963,9 +2961,19 @@ await check('labs: a timed lab, uploads and extra work, the live board, both rev
   // The projector board: problems sent, never marks.
   const board = await asFaculty(1280);
   await board.goto(`${origin}/faculty/labs/${labId}/board`);
-  await board.locator('.lb-step.p1').getByText('Mohan Member').waitFor();
-  await board.locator('.lb-step.p1').getByText('1 of 2').waitFor();
+  const first = board.locator('.lb-card.p1');
+  await first.locator('> b').getByText('Mohan Member', { exact: true }).waitFor();
+  await first.locator('.lb-sent').getByText('1 of 2 sent').waitFor();
   await board.getByText('Mohan Member sent problem 1').waitFor();
+  // His details on hover: each problem, and the badge for sending first.
+  await first.hover();
+  const tip = first.getByRole('tooltip');
+  await tip.getByText('Working on P2').waitFor({ state: 'visible' });
+  assert.match(await tip.innerText(), /22CS091[\s\S]*P1[\s\S]*P2[\s\S]*First to send/);
+  await board.getByRole('button', { name: 'Show full live board' }).click();
+  await board.getByRole('dialog', { name: 'Full live board' }).getByText('22CS091').waitFor();
+  await board.getByRole('button', { name: 'Close' }).click();
+  await board.getByRole('dialog', { name: 'Full live board' }).waitFor({ state: 'detached' });
   await overflow(board);
   await shot(board, 'lab-board');
 
@@ -3024,7 +3032,7 @@ await check('labs: a timed lab, uploads and extra work, the live board, both rev
 
   // The board still counts problems, not marks.
   await board.reload();
-  await board.locator('.lb-step.p1').getByText('1 of 2').waitFor();
+  await board.locator('.lb-card.p1 .lb-sent').getByText('1 of 2 sent').waitFor();
   assert.equal(await board.getByText('5 / 10').count(), 0);
 
   await page.goto(`${origin}/faculty/labs/${labId}`);

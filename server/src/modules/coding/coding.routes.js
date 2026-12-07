@@ -1,7 +1,6 @@
 // /coding is faculty only; /practice is for students. Both are role-guarded where mounted.
 import express, { Router } from 'express';
 import * as v from '../../lib/validate.js';
-import { SHOT_BYTES, SHOTS_MAX } from './rules.js';
 
 /** A screenshot goes back only after the service has said who may see it. */
 const sendPicture = async (req, res, proof) => {
@@ -51,14 +50,12 @@ export function codingRoutes(coding, proof) {
 
 export function practiceRoutes(coding, proof) {
   const router = Router();
-  // Pictures come as base64 inside the request, so this one route takes a larger body.
-  const pictures = express.json({ limit: Math.ceil((SHOT_BYTES * SHOTS_MAX * 4) / 3) + 16 * 1024 });
   router.get('/', async (req, res) => res.json(await coding.mine(req.user)));
   router.post('/handle', async (req, res) => res.json(await coding.connect(req.user, req.body)));
   router.post('/handle/verify', async (req, res) => res.json(await coding.verify(req.user)));
   router.delete('/handle', async (req, res) => res.json(await coding.disconnect(req.user)));
   router.post('/check', async (req, res) => res.json(await coding.check(req.user)));
-  router.post('/problems/:id/solved', pictures, async (req, res) => {
+  router.post('/problems/:id/solved', async (req, res) => {
     await proof.send(req.user, v.id(req.params.id, 'Problem'), req.body);
     res.json(await coding.mine(req.user));
   });

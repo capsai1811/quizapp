@@ -185,10 +185,27 @@ describe('labs', () => {
     const board = (await faculty.get(`/api/labs/${made.id}/board`)).body;
     assert.deepEqual(board.students.map((s) => [s.name, s.sent]), [['Test STU2', 2], ['Test STU1', 2], ['Test STU3', 1]], 'STU2 reached 2 first');
     assert.equal(JSON.stringify(board).includes('"marks"'), false);
+    // Each problem as sent, back or not yet, a mark shown as plain sent; and the badges.
+    const row = (name) => board.students.find((s) => s.name === name);
+    assert.deepEqual(row('Test STU3').steps, ['sent', 'none', 'none']);
+    assert.deepEqual([row('Test STU2').regId, row('Test STU2').badges], ['STU2', ['first']]);
+    assert.deepEqual(row('Test STU3').badges, []);
     assert.deepEqual([board.state, board.problems, board.feed[0].name, board.feed[0].problem], ['open', 3, 'Test STU1', 2]);
     assert.equal((await agents.STU1.get(`/api/labs/${made.id}/board`)).status, 403);
     await db.execute('DELETE FROM user_profiles WHERE user_id = ?', [ids.STU1]);
     void c;
+  });
+
+  test('board badges: first to send, finished all, finished first, three within ten minutes', async () => {
+    const { awardBadges } = await import('../src/modules/labs/labs.service.js');
+    const at = (min) => new Date(Date.UTC(2026, 0, 1, 10, min));
+    const rows = [{ id: 1, sent: 3, badges: [] }, { id: 2, sent: 3, badges: [] }, { id: 3, sent: 1, badges: [] }];
+    const sent = [[1, 2], [1, 8], [1, 11], [2, 1], [2, 30], [2, 31], [3, 5]].map(([userId, min]) => ({ userId, sentAt: at(min) }));
+    awardBadges(rows, sent, 3);
+    assert.deepEqual(rows.map((r) => r.badges), [['finish', 'speed', 'roll'], ['first', 'finish'], []]);
+    const none = [{ id: 1, sent: 0, badges: [] }];
+    awardBadges(none, [], 0);
+    assert.deepEqual(none[0].badges, []);
   });
 
   test('reports: one lab, or every lab so far added up, with absent students and a section', async () => {

@@ -97,7 +97,7 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
   api.use(requireAppHeader);
   const smallJson = express.json({ limit: '100kb' });
   // Uploads and long exam papers have their own larger limit, applied after the sign-in and role checks.
-  const ownLimit = /^\/((students|faculty|teams)\/upload|coding\/problems\/upload|teams\/tasks\/upload|quizzes\/\d+\/questions\/upload|attempts\/\d+\/(state|submit)|practice\/problems\/\d+\/solved|lab\/\d+\/(problems\/\d+|extra)|backup\/check)\/?$/;
+  const ownLimit = /^\/((students|faculty|teams)\/upload|coding\/problems\/upload|teams\/tasks\/upload|quizzes\/\d+\/questions\/upload|attempts\/\d+\/(state|submit)|lab\/\d+\/(problems\/\d+|extra)|backup\/check)\/?$/;
   api.use((req, res, next) => (ownLimit.test(req.path) ? next() : smallJson(req, res, next)));
   api.use(cookieParser());
   api.use('/auth', authRoutes({ controller, requireSession }));
@@ -188,6 +188,8 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
     app.use(`${config.basePath}/proctor`, proctorAssets(join(CLIENT_DIST, 'proctor')), notFound);
     // The screenshot reader for faculty: versioned files, kept by the browser like the proctor ones.
     app.use(`${config.basePath}/ocr`, proctorAssets(join(CLIENT_DIST, 'ocr')), notFound);
+    // Python for a student's "Run", in their own browser.
+    app.use(`${config.basePath}/pyodide`, proctorAssets(join(CLIENT_DIST, 'pyodide')), notFound);
     app.use(base, express.static(CLIENT_DIST, {
       index: false,
       setHeaders(res, path) {

@@ -37,15 +37,13 @@ export async function quizOptions(db) {
   };
 }
 
-/** XP and the coding auto-check. Custom XP and giving XP on a passed check are off until switched on. */
+/** Faculty's own XP amounts: off until switched on. */
 export async function xpOptions(db) {
-  const [rows] = await db.query("SELECT name, value FROM settings WHERE name IN ('custom_xp', 'xp_max', 'auto_check', 'auto_xp')");
+  const [rows] = await db.query("SELECT name, value FROM settings WHERE name IN ('custom_xp', 'xp_max')");
   const saved = Object.fromEntries(rows.map((row) => [row.name, fromJson(row.value)]));
   const max = Number(saved.xp_max);
   return {
     customXp: saved.custom_xp === true,
     xpMax: Number.isInteger(max) && max >= 1 && max <= 1000 ? max : 100,
-    autoCheck: saved.auto_check !== false,
-    autoXp: saved.auto_xp === true,
   };
 }

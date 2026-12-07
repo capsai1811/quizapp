@@ -36,7 +36,10 @@ for (const input of inputs) {
     py.runPython(code, { globals: py.toPy({ __name__: '__main__' }) });
     results.push({ out: out.slice(0, 20_000) });
   } catch (error) {
-    results.push({ out: out.slice(0, 20_000), error: String(error.message).trim().split('\n').at(-1).slice(0, 200) });
+    const message = String(error.message).trim();
+    // The line in the student's own code, when Python says it.
+    const line = [...message.matchAll(/File "<exec>", line (\d+)/g)].at(-1)?.[1];
+    results.push({ out: out.slice(0, 20_000), error: `${line ? `Line ${line}: ` : ''}${message.split('\n').at(-1)}`.slice(0, 200) });
   }
 }
 write(JSON.stringify(results));

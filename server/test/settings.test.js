@@ -56,7 +56,7 @@ describe('settings', () => {
     for (const body of [
       {}, [], { colour: 'red' }, { questionTypes: [] }, { questionTypes: ['code'] }, { proctorModes: 'off' }, { proctorDefault: 'sometimes' },
       { proctorModes: ['off'], proctorDefault: 'full' }, { pingSec: 1 }, { pingSec: 6 }, { awayLimitSec: 7 }, { awayLimitSec: '30' },
-      { photoDays: 0 }, { photoCeilingMb: 5000 }, { forcePasswordChange: 'no' }, { customXp: 'yes' }, { xpMax: 0 }, { xpMax: 1001 }, { autoXp: 1 }, { rules: { off: {} } }, { rules: { full: { photos: 11 } } },
+      { photoDays: 0 }, { photoCeilingMb: 5000 }, { forcePasswordChange: 'no' }, { customXp: 'yes' }, { xpMax: 0 }, { xpMax: 1001 }, { rules: { off: {} } }, { rules: { full: { photos: 11 } } },
       { pingSec: 3, photoDays: 9999 },
     ]) {
       assert.equal((await put(faculty, body)).status, 400, JSON.stringify(body));

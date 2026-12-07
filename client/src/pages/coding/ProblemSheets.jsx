@@ -127,7 +127,7 @@ export function AddProblem({ topics, topic = '', onClose, onAdded }) {
         {!own && <Field label="Problem link"><input value={url} onChange={(e) => setUrl(e.target.value)} inputMode="url" maxLength={500} placeholder="leetcode.com/problems/two-sum" /></Field>}
         {!own && url.trim() && (
           <div className="tm-flags">
-            {looksCodeforces(url) ? <Tag kind="good">Codeforces: checked automatically, 15 XP</Tag> : <Tag kind="info">Screenshot, then confirmed by hand, 15 XP</Tag>}
+            {looksCodeforces(url) ? <Tag kind="good">Codeforces: checked automatically, 15 XP</Tag> : <Tag kind="info">Judged on its test cases, 15 XP</Tag>}
           </div>
         )}
         <Field label={own ? 'Title' : 'Title (optional)'}><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} /></Field>
@@ -135,7 +135,7 @@ export function AddProblem({ topics, topic = '', onClose, onAdded }) {
           {own ? 'Problem' : 'Description (optional)'}
           <textarea className="area neu-in" value={text} onChange={(e) => setText(e.target.value)} maxLength={5000} rows={own ? 8 : 3} />
         </label>
-        {own && <div className="tm-flags"><Tag kind="info">Screenshot, then confirmed by hand, 15 XP</Tag></div>}
+        {own && <div className="tm-flags"><Tag kind="info">Judged on its test cases, 15 XP</Tag></div>}
         {!looksCodeforces(url) && <TestCases tests={tests} onChange={setTests} disabled={busy} />}
         <ErrorNote>{error}</ErrorNote>
         <SheetActions onCancel={onClose} busy={busy}>

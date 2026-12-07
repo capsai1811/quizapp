@@ -18,7 +18,12 @@ const PROBLEMS = {
 const WRITTEN = {
   key: 'own:preview-even-or-odd',
   title: 'Even or odd',
-  text: 'Read a number and print Even or Odd.\n\nExample\nInput: 7\nOutput: Odd\n\nSend a screenshot of your code and its output.',
+  text: 'Read a number and print Even or Odd.',
+  // Two shown as examples, three hidden: judged on Submit.
+  tests: JSON.stringify([
+    { input: '7', output: 'Odd', example: true }, { input: '4', output: 'Even', example: true },
+    { input: '0', output: 'Even', example: false }, { input: '-3', output: 'Odd', example: false }, { input: '1000001', output: 'Odd', example: false },
+  ]),
 };
 
 /* A made-up screenshot as a PNG: bars where the code would be, and a green result strip. */
@@ -76,8 +81,8 @@ export async function codingDemo(db, timeZone, fileDir) {
     made[name] = row.insertId;
   }
   await db.execute('DELETE FROM coding_problems WHERE problem_key = ?', [WRITTEN.key]);
-  const [written] = await db.execute("INSERT INTO coding_problems (platform, problem_key, title, description, created_by, created_at) VALUES ('own', ?, ?, ?, ?, ?)",
-    [WRITTEN.key, WRITTEN.title, WRITTEN.text, faculty, ago(5)]);
+  const [written] = await db.execute("INSERT INTO coding_problems (platform, problem_key, title, description, tests, created_by, created_at) VALUES ('own', ?, ?, ?, ?, ?, ?)",
+    [WRITTEN.key, WRITTEN.title, WRITTEN.text, WRITTEN.tests, faculty, ago(5)]);
   made.own = written.insertId;
   const assign = (problem, userId, by, via, due = null) =>
     db.execute('INSERT IGNORE INTO coding_assignments (problem_id, user_id, assigned_by, via, due_on) VALUES (?, ?, ?, ?, ?)', [made[problem], userId, by, via, due]);

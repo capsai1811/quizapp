@@ -119,13 +119,15 @@ export function proofModel(db) {
       return row ?? null;
     },
 
-    async send(connection, problemId, userId, { url, note, late, code = null, codeKey = null }, now) {
+    /** Code is the only thing a student sends. An older screenshot, link or note on the row is left as it was. */
+    async send(connection, problemId, userId, { late, code, codeKey, pastes = 0, away = 0 }, now) {
       await connection.execute(
-        `INSERT INTO coding_solves (problem_id, user_id, status, proof_url, note, sent_at, late, code, code_key) VALUES (?, ?, 'waiting', ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE status = 'waiting', proof_url = ?, note = ?, sent_at = ?, late = ?, reason = NULL, solved_at = NULL,
+        `INSERT INTO coding_solves (problem_id, user_id, status, sent_at, late, code, code_key, tries, pastes, away) VALUES (?, ?, 'waiting', ?, ?, ?, ?, 1, ?, ?)
+         ON DUPLICATE KEY UPDATE status = 'waiting', sent_at = ?, late = ?, reason = NULL, solved_at = NULL,
                                  decided_by = NULL, decided_at = NULL, faculty_only = 0, lead_checked_by = NULL, lead_checked_at = NULL,
-                                 code = ?, code_key = ?, check_result = NULL, check_note = NULL, check_detail = NULL`,
-        [problemId, userId, url, note, now, late ? 1 : 0, code, codeKey, url, note, now, late ? 1 : 0, code, codeKey],
+                                 code = ?, code_key = ?, check_result = NULL, check_note = NULL, check_detail = NULL,
+                                 tries = LEAST(tries + 1, 65535), pastes = LEAST(pastes + ?, 65535), away = LEAST(away + ?, 65535)`,
+        [problemId, userId, now, late ? 1 : 0, code, codeKey, pastes, away, now, late ? 1 : 0, code, codeKey, pastes, away],
       );
     },
 
@@ -154,36 +156,22 @@ export function proofModel(db) {
       );
     },
 
-    /** Confirmed by a passed check: only work with faculty, on time, still as it was sent. */
+    /** Confirmed by passing every test: on time, still as it was sent. No lead step for judged code. */
     async autoConfirm(connection, { problemId, userId, sentAt, now }) {
       const [result] = await connection.execute(
         `UPDATE coding_solves s SET s.status = 'solved', s.solved_at = ?, s.decided_by = NULL, s.decided_at = ?, s.reason = NULL
-          WHERE s.problem_id = ? AND s.user_id = ? AND s.sent_at = ? AND ${WAITING} AND s.late = 0 AND NOT ${WITH_LEAD}`,
+          WHERE s.problem_id = ? AND s.user_id = ? AND s.sent_at = ? AND ${WAITING} AND s.late = 0`,
         [now, now, problemId, userId, sentAt],
       );
       return result.affectedRows > 0;
     },
 
-    /** Replaces a solve's pictures and returns the files no longer used. */
-    async replaceShots(connection, problemId, userId, shots) {
-      const [old] = await connection.execute('SELECT stored_name AS storedName FROM coding_shots WHERE problem_id = ? AND user_id = ?', [problemId, userId]);
-      await connection.execute('DELETE FROM coding_shots WHERE problem_id = ? AND user_id = ?', [problemId, userId]);
-      for (const [position, shot] of shots.entries()) {
-        await connection.execute(
-          'INSERT INTO coding_shots (problem_id, user_id, position, stored_name, mime, bytes, file_hash, source_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          [problemId, userId, position, shot.storedName, shot.mime, shot.bytes, shot.fileHash, shot.source],
-        );
-      }
-      return old.map((row) => row.storedName).filter(Boolean);
-    },
-
-    /** Disk taken by one student's pictures, leaving out the solve about to be replaced. */
-    async storedBytes(userId, exceptProblemId) {
-      const [[row]] = await db.execute(
-        'SELECT COALESCE(SUM(bytes), 0) AS n FROM coding_shots WHERE user_id = ? AND problem_id <> ? AND stored_name IS NOT NULL',
-        [userId, exceptProblemId],
+    /** Sent back by a failed test, with what the student is told, while it is still as it was sent. */
+    async autoReject(problemId, userId, sentAt, reason, now) {
+      await db.execute(
+        "UPDATE coding_solves SET status = 'rejected', reason = ?, decided_by = NULL, decided_at = ? WHERE problem_id = ? AND user_id = ? AND sent_at = ? AND status = 'waiting'",
+        [reason, now, problemId, userId, sentAt],
       );
-      return Number(row.n);
     },
 
     /* ---------- Looking ---------- */
@@ -217,14 +205,6 @@ export function proofModel(db) {
     },
 
     /** Whether someone else sent this student's code for this problem. */
-    async copiedCode(problemId, userId) {
-      const [[row]] = await db.execute(
-        `SELECT 1 AS yes FROM coding_solves s WHERE s.problem_id = ? AND s.user_id = ? AND s.code_key IS NOT NULL AND ${SAME_CODE}`,
-        [problemId, userId],
-      );
-      return Boolean(row);
-    },
-
     /** Everyone who sent code with one of these fingerprints, first sent first. */
     async codeSenders(keys) {
       if (!keys.length) return [];
@@ -244,7 +224,7 @@ export function proofModel(db) {
       const scope = only(userIds, params) + narrow(filter, params);
       const [rows] = await db.execute(
         `SELECT s.problem_id AS problemId, s.user_id AS userId, s.status, s.late, s.proof_url AS proofUrl, s.note, s.reason,
-                p.description, p.topic_id AS topicId, s.code, s.code_key AS codeKey, s.check_result AS checkResult, s.check_note AS checkNote, s.check_detail AS checkDetail, (SELECT ct.name FROM coding_topics ct WHERE ct.id = p.topic_id) AS topic,
+                p.description, p.topic_id AS topicId, s.code, s.code_key AS codeKey, s.check_result AS checkResult, s.check_note AS checkNote, s.check_detail AS checkDetail, s.tries, s.pastes, s.away, (SELECT ct.name FROM coding_topics ct WHERE ct.id = p.topic_id) AS topic,
                 (SELECT DATE_FORMAT(a.due_on, '%Y-%m-%d') FROM coding_assignments a WHERE a.problem_id = s.problem_id AND a.user_id = s.user_id) AS due,
                 s.sent_at AS sentAt, s.decided_at AS decidedAt, s.faculty_only AS facultyOnly,
                 d.name AS decidedBy, d.role AS decidedByRole, c.name AS checkedBy, s.lead_checked_at AS checkedAt,

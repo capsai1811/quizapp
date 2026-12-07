@@ -134,7 +134,7 @@
 .cd-tests { display: grid; gap: 8px; margin: 0; border: 1px solid var(--line); min-width: 0 }
 .cd-tests legend { font-weight: 600; padding: 0 4px }
 .cd-tests legend small { font-weight: 400; color: var(--mute) }
-.cd-test { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: end }
+.cd-test { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; gap: 8px; align-items: end }
 .cd-test .field { margin: 0; min-width: 0 }
 .cd-test textarea, .cd-code { font: 13px ui-monospace, Consolas, monospace; tab-size: 4 }
 .cd-code-view { margin: 6px 0; padding: 10px; max-height: 320px; overflow: auto; border-radius: 8px; font: 12px/1.5 ui-monospace, Consolas, monospace; background: color-mix(in srgb, var(--ink) 6%, transparent); white-space: pre }
@@ -143,3 +143,78 @@
 .cd-runs .no { color: color-mix(in srgb, var(--bad), var(--ink) 35%) }
 .cd-runs code { font: 12px ui-monospace, Consolas, monospace; white-space: pre-wrap }
 .cd-run summary { font-size: 13px }
+/* Writing and running Python in the solved sheet. */
+.cd-codebox { display: flex; flex-direction: column; gap: 10px; min-width: 0 }
+/* Solving: the problem beside the editor (stacked on a phone), and what the judge said. */
+.cd-solve { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.35fr); gap: 16px; align-items: start }
+@media (max-width: 860px) { .cd-solve { grid-template-columns: minmax(0, 1fr) } }
+.cd-statement { display: flex; flex-direction: column; gap: 10px; min-width: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
+.cd-hidden { margin: 0; font-size: 12.5px; color: var(--ink2); background: color-mix(in srgb, var(--acc) 10%, var(--surface)); border-radius: 10px; padding: 8px 10px }
+.cd-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
+.cd-bar > span { margin-right: auto; font: 600 12px var(--fm); color: var(--mute) }
+.cd-editwrap { position: relative; min-width: 0 }
+.cd-cm { min-width: 0; min-height: 260px; border-radius: 12px; background: #1e1b2e }
+.cd-cm-wait { display: grid; place-items: center; color: #a9a3d0; font-size: 13px }
+.cd-notice { position: absolute; top: 10px; right: 10px; left: 10px; margin: 0 0 0 auto; width: fit-content; max-width: calc(100% - 20px); z-index: 5; background: var(--surface); color: color-mix(in srgb, var(--bad), var(--ink) 30%); border-radius: 10px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; box-shadow: 0 6px 20px rgba(0, 0, 0, .3) }
+.cd-help { color: var(--mute); font-size: 11.5px }
+.cd-runbar { justify-content: flex-end; align-items: center }
+.cd-runbar > small { margin: 0 auto 0 0 }
+.cd-verdict { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; min-width: 0 }
+.cd-verdict > strong { font-size: 17px }
+.cd-verdict > small { color: var(--ink2) }
+.cd-verdict.accepted { border-color: color-mix(in srgb, var(--good) 45%, transparent); background: color-mix(in srgb, var(--good) 8%, var(--surface)) }
+.cd-verdict.accepted > strong { color: color-mix(in srgb, var(--good), var(--ink) 25%) }
+.cd-verdict.wrong, .cd-verdict.error { border-color: color-mix(in srgb, var(--bad) 45%, transparent) }
+.cd-verdict.wrong > strong, .cd-verdict.error > strong { color: color-mix(in srgb, var(--bad), var(--ink) 25%) }
+.cd-verdict.slow { border-color: color-mix(in srgb, var(--warn) 55%, transparent) }
+.cd-verdict.slow > strong { color: color-mix(in srgb, var(--warn), var(--ink) 40%) }
+.cd-dots { display: flex; flex-wrap: wrap; gap: 5px }
+.cd-dots i { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; font: 700 11px var(--fm); font-style: normal; color: var(--mute); background: color-mix(in srgb, var(--ink) 8%, var(--surface)) }
+.cd-dots i.ok { background: var(--good); color: #fff }
+.cd-dots i.no { background: var(--bad); color: #fff }
+.cd-gain { align-self: flex-start; background: linear-gradient(180deg, #ffe58a, #f4b62a); color: #5b3b00; border-radius: 999px; padding: 3px 12px; font-weight: 800; box-shadow: 0 2px 0 #c98a10 }
+.cd-err { margin: 0; font: 12.5px/1.5 var(--fm); white-space: pre-wrap; overflow-wrap: anywhere; background: color-mix(in srgb, var(--bad) 8%, var(--surface)); border-radius: 8px; padding: 6px 8px }
+.cd-mono { font-family: var(--fm) }
+/* Phone focus mode (big keys, pure black): the problem folds into a strip, and while typing only the code,
+   Run, Submit and two rows of big symbol keys show, fitted above the keyboard. Laptops keep the two columns. */
+.cd-strip, .cd-keys { display: none }
+.cd-next { align-self: flex-start }
+@media (max-width: 860px) {
+  dialog.sheet.cd-focus {
+    --surface: #111; --bg: #000; --ink: #fff; --ink2: #d4d4d4; --mute: #a3a3a3; --line: rgba(255, 255, 255, .14);
+    --raised-bg: #1c1c1c; --edge: rgba(255, 255, 255, .14); --neu-raise: none; --neu-press: none;
+    color-scheme: dark; background: #000; color: var(--ink); top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100dvh);
+  }
+  .cd-focus .sheet-head { padding-block: 10px 4px }
+  .cd-focus .sheet-body { flex: 1; padding-bottom: calc(12px + env(safe-area-inset-bottom)) }
+  .cd-focus .cd-cm { --cd-bg: #000; --cd-ink: #fff; --cd-gut: #8a8a8a; --cd-kw: #ff79c6; --cd-str: #50fa7b; --cd-fn: #8be9fd; --cd-num: #ffb86c; --cd-com: #a0a0a0; background: #000; border: 1px solid #262626 }
+  .cd-probwrap { position: relative; z-index: 6 }
+  .cd-strip { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; background: #111; color: #e5e5e5; border: 1px solid #262626; border-radius: 12px; padding: 8px 12px; font: 13px var(--f); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent }
+  .cd-strip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .cd-strip small { display: inline-flex; align-items: center; gap: 2px; color: var(--mute); flex: none }
+  .cd-strip svg { width: 14px; height: 14px; transition: transform .2s }
+  .cd-strip[aria-expanded="true"] svg { transform: rotate(180deg) }
+  .cd-statement { display: none }
+  .cd-statement.open { display: flex; position: absolute; top: calc(100% + 6px); left: 0; right: 0; max-height: 60dvh; overflow-y: auto; background: #111; border: 1px solid #262626; border-radius: 0 0 16px 16px; padding: 12px; box-shadow: 0 14px 30px rgba(0, 0, 0, .7) }
+  .cd-codebox .cd-verdict { order: -1 }
+  .cd-keys { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px }
+  .cd-keys button { height: 42px; padding: 0; border: 0; border-radius: 9px; background: #262626; color: #fff; font: 700 17px var(--fm); touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer }
+  .cd-keys button:first-child { font: 700 12px var(--f) }
+  .cd-keys button:active { background: var(--acc) }
+  .cd-focus.typing .cd-keys { display: grid }
+  .cd-focus.typing .sheet-body { overflow: hidden; padding-bottom: 6px }
+  .cd-focus.typing :is(.cd-solve, .cd-codebox, .cd-editwrap) { display: flex; flex-direction: column; align-items: stretch; flex: 1 1 0; min-height: 0; gap: 8px }
+  .cd-focus.typing .cd-cm { --cd-min: 0px; --cd-max: none; --cd-h: 100%; flex: 1; min-height: 0 }
+  .cd-focus.typing :is(.cd-bar, .cd-help, .cd-owninput, .cd-myrun, .cd-runbar > small, .cd-verdict, .cd-runs, .cd-codebox > .ex-note) { display: none }
+}
+.cd-examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px }
+.cd-examples > div, .cd-run > div { min-width: 0 }
+.cd-examples > div { background: color-mix(in srgb, var(--acc) 7%, var(--surface)); border-radius: 12px; padding: 8px 10px }
+.cd-examples small, .cd-run small { display: block; font-size: 11px; color: var(--mute) }
+.cd-examples pre, .cd-run pre { margin: 0 0 4px; font: 12.5px/1.45 var(--fm); white-space: pre-wrap; overflow-wrap: anywhere }
+.cd-runs { display: flex; flex-direction: column; gap: 6px }
+.cd-run { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px }
+.cd-run.ok { border-color: color-mix(in srgb, var(--good) 45%, transparent); background: color-mix(in srgb, var(--good) 7%, var(--surface)) }
+.cd-run.no { border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: color-mix(in srgb, var(--bad) 6%, var(--surface)) }
+.cd-test .cd-example { white-space: nowrap; font-size: 12px; align-self: center }
+.cd-codepic { margin: 0; aspect-ratio: 16 / 10; overflow: auto; padding: 10px 12px; border-radius: 10px; background: #1e1b2e; color: #e8e4ff; font: 12px/1.5 var(--fm); white-space: pre }

@@ -4,7 +4,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { HttpError } from '../../lib/httpError.js';
 import { fromJson, isDuplicate, withTransaction } from '../../lib/sql.js';
-import { readTests, testsOf } from './autocheck.js';
+import { examplesOf, readTests, testsOf, verdict } from './autocheck.js';
 import * as v from '../../lib/validate.js';
 import { sectionLabel } from '../classes/placement.js';
 import { dayOf } from '../rewards/rules.js';
@@ -37,8 +37,10 @@ const shape = (problem) => ({
   topicId: problem.topicId ?? null,
   topic: problem.topic ?? null,
   xp: CODING_XP,
-  // Students see only that pasted code is run; the tests themselves are for faculty.
+  // Students see that their code is run, and the examples only; the other tests are for faculty.
   codeCheck: testsOf(problem).length > 0,
+  testCount: testsOf(problem).length,
+  examples: examplesOf(problem),
 });
 /** Faculty also see the test cases they typed. */
 const withTests = (problem) => ({ ...shape(problem), tests: fromJson(problem.tests) ?? [] });
@@ -181,6 +183,9 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
         solvedAt: row.solvedAt,
         sentAt: row.sentAt,
         shots: shots.get(row.id) ?? [],
+        // The judge's last word on code sent for a problem with tests; hidden tests show only passed or not.
+        tries: row.tries ?? 0,
+        result: row.checkResult && testsOf(row).length ? verdict({ result: row.checkResult, detail: fromJson(row.checkDetail)?.tests ?? [] }, row) : null,
       })),
       team,
     };
