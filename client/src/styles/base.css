@@ -33,6 +33,8 @@ img, svg { display: block }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0 }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
 .mono { font-family: var(--fm); font-variant-numeric: tabular-nums }
+/* Code shows as it is typed: no joined symbols such as one sign for >= or != */
+pre, code, textarea, .mono, .cd-mono, .cd-cm { font-variant-ligatures: none }
 .muted { color: var(--mute) }
 .eyebrow { font-size: 13px; color: var(--mute) }
 

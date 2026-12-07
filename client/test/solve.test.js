@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { closeBrackets } from '@codemirror/autocomplete';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { marks } from '../src/pages/coding/runPython.js';
-import { canSolve, keyPress, nextUp } from '../src/pages/coding/solve.js';
+import { canSolve, keyPress, KEYS, nextUp } from '../src/pages/coding/solve.js';
 
 const at = (doc, pos = doc.length) => EditorState.create({ doc, selection: EditorSelection.cursor(pos), extensions: [closeBrackets()] });
 const press = (state, ...keys) => keys.reduce((now, key) => keyPress(now, key).state, state);
@@ -14,6 +14,15 @@ test('keys type where the cursor is, and brackets and quotes close themselves', 
   assert.equal(shown(press(at('print'), '(', '"')), 'print("|")');
   assert.equal(shown(press(at('if n % 2 == 0'), ':')), 'if n % 2 == 0:|');
   assert.equal(shown(press(at('a'), '[', ']')), 'a[]|');
+});
+
+test('the third row types what dictionaries, sets, comments and names need', () => {
+  for (const key of ['{', '}', "'", '#', '_', '/', '!', '\\']) assert.ok(KEYS[2].includes(key), key);
+  assert.equal(KEYS.length, 3);
+  assert.ok(KEYS.every((row) => row.length === 8));
+  assert.equal(shown(press(at('d = '), '{')), 'd = {|}');
+  assert.equal(shown(press(at('d = '), "'")), "d = '|'");
+  assert.equal(shown(press(at('x '), '!', '=')), 'x !=|');
 });
 
 test('Tab is four spaces, and a key replaces what is selected', () => {
@@ -37,6 +46,14 @@ test('Run marks the examples as the server will, silent ones included', () => {
   assert.deepEqual(run('Lucky number\nLucky number\n', 'Lucky number\n'), [true, false]);
   assert.deepEqual(run('', ''), [false, true]);
   assert.deepEqual(marks([{ out: 'Odd\n', error: 'ValueError' }], ['Odd']), [false]);
+});
+
+test('Run keeps the spaces that shape a pattern, as the server does', () => {
+  const pyramid = '  *\n ***\n*****';
+  const run = (out, want = pyramid) => marks([{ out }], [want])[0];
+  assert.equal(run(`Riya\n${pyramid}\n`), true);
+  assert.equal(run('*\n ***\n*****\n'), false);
+  assert.equal(run('a\n\nb\n', 'a\n\nb'), true);
 });
 
 test('next problem: the same topic first, then any other, never a solved or waiting one', () => {

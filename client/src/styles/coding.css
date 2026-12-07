@@ -176,8 +176,8 @@
 .cd-err { margin: 0; font: 12.5px/1.5 var(--fm); white-space: pre-wrap; overflow-wrap: anywhere; background: color-mix(in srgb, var(--bad) 8%, var(--surface)); border-radius: 8px; padding: 6px 8px }
 .cd-mono { font-family: var(--fm) }
 /* Phone focus mode (big keys, pure black): the problem folds into a strip, and while typing only the code,
-   Run, Submit and two rows of big symbol keys show, fitted above the keyboard. Laptops keep the two columns. */
-.cd-strip, .cd-keys { display: none }
+   Run, Submit and three rows of big symbol keys show, fitted above the keyboard. Laptops keep the two columns. */
+.cd-strip, .cd-symkeys { display: none }
 .cd-next { align-self: flex-start }
 @media (max-width: 860px) {
   dialog.sheet.cd-focus {
@@ -197,11 +197,11 @@
   .cd-statement { display: none }
   .cd-statement.open { display: flex; position: absolute; top: calc(100% + 6px); left: 0; right: 0; max-height: 60dvh; overflow-y: auto; background: #111; border: 1px solid #262626; border-radius: 0 0 16px 16px; padding: 12px; box-shadow: 0 14px 30px rgba(0, 0, 0, .7) }
   .cd-codebox .cd-verdict { order: -1 }
-  .cd-keys { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px }
-  .cd-keys button { height: 42px; padding: 0; border: 0; border-radius: 9px; background: #262626; color: #fff; font: 700 17px var(--fm); touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer }
-  .cd-keys button:first-child { font: 700 12px var(--f) }
-  .cd-keys button:active { background: var(--acc) }
-  .cd-focus.typing .cd-keys { display: grid }
+  .cd-symkeys { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px }
+  .cd-symkeys button { height: clamp(32px, calc(var(--vv-h, 100dvh) * .095), 38px); /* shorter only where little shows above the keyboard */ padding: 0; border: 0; border-radius: 9px; background: #262626; color: #fff; font: 700 17px var(--fm); touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer }
+  .cd-symkeys button:first-child { font: 700 12px var(--f) }
+  .cd-symkeys button:active { background: var(--acc) }
+  .cd-focus.typing .cd-symkeys { display: grid }
   .cd-focus.typing .sheet-body { overflow: hidden; padding-bottom: 6px }
   .cd-focus.typing :is(.cd-solve, .cd-codebox, .cd-editwrap) { display: flex; flex-direction: column; align-items: stretch; flex: 1 1 0; min-height: 0; gap: 8px }
   .cd-focus.typing .cd-cm { --cd-min: 0px; --cd-max: none; --cd-h: 100%; flex: 1; min-height: 0 }

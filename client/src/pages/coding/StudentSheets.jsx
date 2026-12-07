@@ -61,10 +61,10 @@ function Verdict({ result, item, onNext }) {
   );
 }
 
-/** Two rows of big symbol keys over a phone's keyboard. They never take the focus, so the keyboard stays up. */
+/** Three rows of big symbol keys over a phone's keyboard. They never take the focus, so the keyboard stays up. */
 function KeyRows({ onKey }) {
   return (
-    <div className="cd-keys" role="group" aria-label="Symbol keys">
+    <div className="cd-symkeys" role="group" aria-label="Symbol keys">
       {KEYS.flat().map((key) => (
         <button key={key} type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => onKey(key)} aria-label={key === 'Tab' ? 'Tab, four spaces' : `Type ${key}`}>{key}</button>
       ))}

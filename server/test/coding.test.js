@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { createCodeforces } from '../src/modules/coding/codeforces.js';
-import { codeKey, examplesIn, judge, readTests, testsOf } from '../src/modules/coding/autocheck.js';
+import { codeKey, examplesIn, judge, readTests, runPython, testsKey, testsOf } from '../src/modules/coding/autocheck.js';
 import { codeforcesKey, handle, isLate, readProblemLink, solvedFrom } from '../src/modules/coding/rules.js';
 import { addUser, post, setup, signedIn } from './helpers.js';
 
@@ -822,6 +822,19 @@ describe('the auto-check and custom XP', () => {
     assert.equal(judge([{ out: '', error: 'SyntaxError: invalid syntax' }, { out: '', error: 'SyntaxError: invalid syntax' }], tests).result, 'error');
   });
 
+  test('patterns keep the spaces that shape them, and blank lines never decide', () => {
+    const pyramid = '  *\n ***\n*****';
+    const [kept] = readTests([{ input: '3', output: `\n${pyramid}  \n\n` }]);
+    assert.equal(kept.output.replace(/[ ]+$/gm, ''), pyramid);
+    assert.equal(examplesIn(`Input:\n3\nOutput:\n${pyramid}`)[0].output, pyramid);
+    const result = (out, output = pyramid) => judge([{ out }], [{ input: '3', output }]).result;
+    assert.equal(result(`${pyramid}\n`), 'pass');
+    assert.equal(result(`Riya\n22CS045\n${pyramid}\n`), 'pass', 'with a name first');
+    assert.equal(result('*\n ***\n*****\n'), 'fail', 'the first line lost its spaces');
+    assert.equal(result('a\n\nb\n', 'a\n\nb'), 'pass', 'a blank line in the answer');
+    assert.equal(result('a\nb\n', 'a\n\nb'), 'pass');
+  });
+
   test('"(nothing is printed)" means no answer is printed, not those words', () => {
     const tests = [{ input: '42', output: 'Lucky number' }, { input: '14', output: '(nothing is printed)' }];
     const result = (first, second) => judge([{ out: first }, { out: second }], tests).result;
@@ -849,6 +862,37 @@ describe('the auto-check and custom XP', () => {
       const tests = readTests(JSON.parse(row.tests));
       assert.ok(tests.some((t) => t.example) && tests.filter((t) => !t.example).length >= 3);
     }
+  });
+
+  test('what a Python course writes runs as it does in Python', async () => {
+    const run = (code, ...inputs) => runPython(code, inputs.length ? inputs : ['']);
+    const outs = async (code, ...inputs) => (await run(code, ...inputs)).map((r) => r.error ?? r.out);
+    assert.deepEqual(await outs('for i in range(int(input())):\n    print(i, end=" ")', '3', '2'), ['0 1 2 ', '0 1 '], 'no newline at the end');
+    assert.deepEqual(await outs('import sys\nsys.stdout.write("done")'), ['done']);
+    assert.deepEqual(await outs('t = 0\nwhile True:\n    try:\n        t += int(input())\n    except EOFError:\n        break\nprint(t)', '1\n2\n3'), ['6\n']);
+    assert.deepEqual(await outs('a = input()\nb = input()\nprint(len(a), b)', '\nx'), ['0 x\n'], 'an empty line is a line');
+    assert.deepEqual(await outs('x = input()\ny = input()', 'one'), ['Line 2: EOFError: EOF when reading a line']);
+    assert.deepEqual(await outs('print(input())', 'a\nleft', 'b'), ['a\n', 'b\n'], 'unread input stays in its own test');
+    assert.deepEqual(await outs('with open("log.txt", "a") as f:\n    f.write(input() + "\\n")\nprint(len(open("log.txt").readlines()))', 'a', 'b'), ['1\n', '1\n'], 'each test has no files yet');
+    assert.deepEqual(await outs('open("helper.py", "w").write("N = " + input())\nimport importlib\nimportlib.invalidate_caches()\nimport helper\nprint(helper.N)', '1', '2'), ['1\n', '2\n']);
+    assert.deepEqual(await outs('print("a")\nexit()\nprint("b")', '', ''), ['a\n', 'a\n'], 'exit() is a normal end');
+    assert.deepEqual(await outs('import sys\nprint("a")\nsys.exit(0)'), ['a\n']);
+    assert.deepEqual(await outs('import sys\nsys.exit("boom")'), ['Line 2: SystemExit: boom']);
+    assert.match((await run('import numpy'))[0].error, /^Line 1: ModuleNotFoundError/);
+    assert.match((await run('def f():\n    return f()\nf()'))[0].error, /^Line 2: RecursionError/);
+    assert.match((await run('if True\n    pass'))[0].error, /^Line 1: SyntaxError/);
+    assert.match((await run('while True:\n    print("x" * 1000)'))[0].error, /Printed too much/);
+  });
+
+  test('"Run" in the browser sets Python up exactly as the checker does', () => {
+    const harness = (path) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n').match(/const HARNESS = String\.raw`([\s\S]*?)`;/)?.[1];
+    const server = harness('../src/modules/coding/runner.mjs');
+    assert.ok(server);
+    assert.equal(harness('../../client/public/py-worker.js'), server);
+  });
+
+  test('a check made before the runner changed is not reused', () => {
+    assert.notEqual(testsKey([{ input: '1', output: '1' }]), createHash('sha256').update(JSON.stringify([{ input: '1', output: '1' }])).digest('hex').slice(0, 16));
   });
 
   test('code alone is enough where it is run; students see only the tests marked as examples', async () => {

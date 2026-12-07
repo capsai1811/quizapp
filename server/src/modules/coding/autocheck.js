@@ -14,13 +14,16 @@ export const CODE_MAX = 20_000;
 const PART_MAX = 2000;
 const TIME_MS = 8000;
 
+/** Output without the blank lines around it. Spaces that start a line stay: they shape a pattern. */
+const shaped = (text) => String(text ?? '').replace(/\r\n/g, '\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+
 /** Test cases as faculty typed them: up to 20 of { input, output, example }, every output filled in. Examples are shown to students. */
 export function readTests(value) {
   if (value === undefined || value === null) return null;
   if (!Array.isArray(value) || value.length > TESTS_MAX) throw v.bad(`Give at most ${TESTS_MAX} test cases`);
   const tests = value.map((test) => ({
     input: typeof test?.input === 'string' ? test.input.replace(/\r\n/g, '\n').slice(0, PART_MAX) : '',
-    output: typeof test?.output === 'string' ? test.output.replace(/\r\n/g, '\n').trim() : '',
+    output: typeof test?.output === 'string' ? shaped(test.output) : '',
     example: test?.example === true,
   }));
   if (tests.some((test) => !test.output)) throw v.bad('Every test case needs its output');
@@ -64,7 +67,7 @@ export function examplesIn(text) {
   let input = null;
   const close = () => {
     if (!at) return;
-    const body = at.lines.join('\n').trim();
+    const body = at.kind === 'input' ? at.lines.join('\n').trim() : shaped(at.lines.join('\n'));
     if (at.kind === 'input') input = body;
     else if (input !== null && body) {
       tests.push({ input, output: body });
@@ -98,9 +101,12 @@ export function examplesOf(problem) {
   return problem.platform === 'own' ? examplesIn(problem.description) : [];
 }
 
-export const testsKey = (tests) => createHash('sha256').update(JSON.stringify(tests)).digest('hex').slice(0, 16);
+// Raise when code is run or judged differently, so an old verdict on the same code is not repeated.
+const RUNNER_VERSION = 2;
+export const testsKey = (tests) => createHash('sha256').update(JSON.stringify([RUNNER_VERSION, tests])).digest('hex').slice(0, 16);
 
-const lines = (text) => String(text ?? '').replace(/\r\n/g, '\n').trim().split('\n').map((line) => line.trimEnd());
+// The lines that decide: blank ones never do.
+const lines = (text) => shaped(text).split('\n').map((line) => line.trimEnd()).filter(Boolean);
 /** What a problem writes as the output when the right code prints no answer at all. */
 const NOTHING = '(nothing is printed)';
 
@@ -111,7 +117,7 @@ const NOTHING = '(nothing is printed)';
  */
 export function judge(runs, tests) {
   const wants = tests.map((test) => (test.output.trim() === NOTHING ? [] : lines(test.output)));
-  const printed = tests.map((_, i) => lines(runs[i]?.out).filter(Boolean));
+  const printed = tests.map((_, i) => lines(runs[i]?.out));
   const right = (i) => printed[i].slice(-wants[i].length).join('\n') === wants[i].join('\n');
   const shown = wants.findIndex((want, i) => want.length && right(i));
   const heading = shown < 0 ? [] : printed[shown].slice(0, -wants[shown].length);
