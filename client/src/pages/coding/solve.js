@@ -10,8 +10,14 @@ export function nextUp(items, item) {
   return rest.find((other) => other.topicId === item.topicId) ?? rest[0] ?? null;
 }
 
-/** The three rows of big keys shown over a phone's keyboard: the symbols beginners type most. */
-export const KEYS = [['Tab', '(', ')', ':', '"', '=', '[', ']'], [',', '.', '+', '-', '*', '%', '<', '>'], ['{', '}', "'", '#', '_', '/', '!', '\\']];
+/**
+ * Two rows of keys over a phone's keyboard, in two sets: the symbols beginners type most, and (behind the
+ * last key) the rarer ones with the commonest repeated, so either set can finish a line.
+ */
+export const KEYS = [
+  [['Tab', '(', ')', ':', '"', '=', '[', ']', '#'], [',', '.', '+', '-', '*', '/', '%', '<']],
+  [['{', '}', "'", '_', '!', '\\', '>', '&', '|'], ['Tab', '(', ')', ':', '"', '=', ',', '.']],
+];
 
 /** What tapping a key does: brackets and quotes close themselves (or step over a closing one), Tab is 4 spaces. */
 export function keyPress(state, key) {

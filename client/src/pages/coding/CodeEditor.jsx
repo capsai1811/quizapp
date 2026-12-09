@@ -113,6 +113,9 @@ export default forwardRef(function CodeEditor({ value, onChange, onBlocked, onFo
       editor.dispatch(keyPress(editor.state, key));
       editor.focus();
     },
+    blur() {
+      view.current?.contentDOM.blur();
+    },
   }), []);
 
   return <div ref={host} className="cd-cm" />;

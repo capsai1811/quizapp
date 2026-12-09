@@ -2880,6 +2880,9 @@ await check('faculty: teams, a student profile with XP by hand, test cases, and 
     if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
   }
   await solve.click();
+  // A phone opens on the Problem tab; its button moves to the code.
+  await sheet(student).getByRole('tab', { name: 'Problem' }).waitFor();
+  await sheet(student).getByRole('button', { name: 'Start coding' }).click();
   const editor = sheet(student).getByRole('textbox', { name: 'Your code (Python)' });
   await editor.click();
   await student.keyboard.insertText('print("a whole answer from somewhere else, all at once")');

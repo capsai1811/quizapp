@@ -145,9 +145,14 @@
 .cd-run summary { font-size: 13px }
 /* Writing and running Python in the solved sheet. */
 .cd-codebox { display: flex; flex-direction: column; gap: 10px; min-width: 0 }
-/* Solving: the problem beside the editor (stacked on a phone), and what the judge said. */
-.cd-solve { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.35fr); gap: 16px; align-items: start }
-@media (max-width: 860px) { .cd-solve { grid-template-columns: minmax(0, 1fr) } }
+/* Solving on a laptop: the problem on the left, the code and then its output on the right. */
+.cd-solve { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.35fr); grid-template-areas: "problem code" "problem output"; gap: 16px; align-items: start }
+.cd-pane { min-width: 0 }
+.cd-pane-problem { grid-area: problem; display: flex; flex-direction: column; gap: 10px }
+.cd-pane-code { grid-area: code }
+.cd-pane-output { grid-area: output; display: flex; flex-direction: column; gap: 10px }
+.cd-pane-output .cd-myrun { align-self: flex-end }
+.cd-tabs3, .cd-peekbar, .cd-start, .cd-ptitle, .cd-moreb { display: none }
 .cd-statement { display: flex; flex-direction: column; gap: 10px; min-width: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none }
 .cd-hidden { margin: 0; font-size: 12.5px; color: var(--ink2); background: color-mix(in srgb, var(--acc) 10%, var(--surface)); border-radius: 10px; padding: 8px 10px }
 .cd-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap }
@@ -175,41 +180,70 @@
 .cd-gain { align-self: flex-start; background: linear-gradient(180deg, #ffe58a, #f4b62a); color: #5b3b00; border-radius: 999px; padding: 3px 12px; font-weight: 800; box-shadow: 0 2px 0 #c98a10 }
 .cd-err { margin: 0; font: 12.5px/1.5 var(--fm); white-space: pre-wrap; overflow-wrap: anywhere; background: color-mix(in srgb, var(--bad) 8%, var(--surface)); border-radius: 8px; padding: 6px 8px }
 .cd-mono { font-family: var(--fm) }
-/* Phone focus mode (big keys, pure black): the problem folds into a strip, and while typing only the code,
-   Run, Submit and three rows of big symbol keys show, fitted above the keyboard. Laptops keep the two columns. */
-.cd-strip, .cd-symkeys { display: none }
+/* Phone focus mode (soft dark, One Dark colours): Problem, Code and Output tabs filling the screen above the
+   keyboard. Run and Submit slide the output up over the code; while typing, two rows of symbol keys show.
+   Laptops keep the columns. */
+.cd-symkeys { display: none }
 .cd-next { align-self: flex-start }
 @media (max-width: 860px) {
   dialog.sheet.cd-focus {
-    --surface: #111; --bg: #000; --ink: #fff; --ink2: #d4d4d4; --mute: #a3a3a3; --line: rgba(255, 255, 255, .14);
-    --raised-bg: #1c1c1c; --edge: rgba(255, 255, 255, .14); --neu-raise: none; --neu-press: none;
-    color-scheme: dark; background: #000; color: var(--ink); top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100dvh);
+    --surface: #2c313c; --bg: #21252b; --ink: #dcdfe4; --ink2: #abb2bf; --mute: #8b93a1; --line: rgba(255, 255, 255, .12);
+    --raised-bg: #323842; --edge: rgba(255, 255, 255, .1); --neu-raise: none; --neu-press: none; --clay-raise: none;
+    --acc: #61afef; --onacc: #1b1f27; --good: #98c379; --bad: #e06c75;
+    color-scheme: dark; background: var(--bg); color: var(--ink); top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100dvh);
   }
-  .cd-focus .sheet-head { padding-block: 10px 4px }
-  .cd-focus .sheet-body { flex: 1; padding-bottom: calc(12px + env(safe-area-inset-bottom)) }
-  .cd-focus .cd-cm { --cd-bg: #000; --cd-ink: #fff; --cd-gut: #8a8a8a; --cd-kw: #ff79c6; --cd-str: #50fa7b; --cd-fn: #8be9fd; --cd-num: #ffb86c; --cd-com: #a0a0a0; background: #000; border: 1px solid #262626 }
-  .cd-probwrap { position: relative; z-index: 6 }
-  .cd-strip { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; background: #111; color: #e5e5e5; border: 1px solid #262626; border-radius: 12px; padding: 8px 12px; font: 13px var(--f); text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent }
-  .cd-strip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-  .cd-strip small { display: inline-flex; align-items: center; gap: 2px; color: var(--mute); flex: none }
-  .cd-strip svg { width: 14px; height: 14px; transition: transform .2s }
-  .cd-strip[aria-expanded="true"] svg { transform: rotate(180deg) }
-  .cd-statement { display: none }
-  .cd-statement.open { display: flex; position: absolute; top: calc(100% + 6px); left: 0; right: 0; max-height: 60dvh; overflow-y: auto; background: #111; border: 1px solid #262626; border-radius: 0 0 16px 16px; padding: 12px; box-shadow: 0 14px 30px rgba(0, 0, 0, .7) }
-  .cd-codebox .cd-verdict { order: -1 }
-  .cd-symkeys { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px }
-  .cd-symkeys button { height: clamp(32px, calc(var(--vv-h, 100dvh) * .095), 38px); /* shorter only where little shows above the keyboard */ padding: 0; border: 0; border-radius: 9px; background: #262626; color: #fff; font: 700 17px var(--fm); touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer }
-  .cd-symkeys button:first-child { font: 700 12px var(--f) }
-  .cd-symkeys button:active { background: var(--acc) }
+  /* The title is read out but not shown (the Problem tab shows it); Close sits at the end of the tabs. */
+  .cd-focus .sheet-head { position: absolute; top: 8px; right: 8px; padding: 0; z-index: 8 }
+  .cd-focus .sheet-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+  .cd-focus .sheet-body { flex: 1; overflow: hidden; gap: 0; padding: 8px 10px calc(10px + env(safe-area-inset-bottom)) }
+  .cd-focus.typing .sheet-body { padding-bottom: 6px }
+  .cd-solve { display: flex; flex-direction: column; align-items: stretch; gap: 8px; flex: 1; min-height: 0; position: relative }
+  .cd-tabs3 { display: flex; flex: none; margin-right: 46px; padding: 3px; border-radius: 10px; background: #181a1f }
+  .cd-tabs3 button { flex: 1; height: 34px; border: 0; border-radius: 8px; background: none; color: var(--mute); font: 600 13px var(--f); white-space: nowrap; cursor: pointer; -webkit-tap-highlight-color: transparent }
+  .cd-tabs3 button[aria-selected="true"] { background: #323842; color: #fff }
+  .cd-tabs3 b { font-weight: 700 }
+  .cd-tabs3 b.ok { color: var(--good) }
+  .cd-tabs3 b.no { color: var(--bad) }
+  .cd-pane { display: none; flex-direction: column; gap: 10px; flex: 1; min-height: 0 }
+  .cd-on-problem .cd-pane-problem, .cd-on-code .cd-pane-code, .cd-on-output .cd-pane-output { display: flex }
+  /* Problem: large, easy to read, examples as Input/Output cards, and one button to start. */
+  .cd-pane-problem .cd-statement { flex: 1; min-height: 0; overflow-y: auto; gap: 12px; padding: 4px 2px 0 }
+  .cd-ptitle { display: flex; flex-direction: column; gap: 2px }
+  .cd-ptitle small { font-size: 12px; color: var(--mute) }
+  .cd-ptitle strong { font: 600 19px/1.3 var(--f); color: #fff; overflow-wrap: anywhere }
+  .cd-pane-problem .cd-text { font-size: 15.5px; line-height: 1.6; color: #d7dae0 }
+  .cd-pane-problem .cd-examples > div { background: #282c34; border: 1px solid #3a3f4b }
+  .cd-start { display: inline-flex; flex: none; width: 100%; height: 44px }
+  /* Code: the editor fills what is left; Run, Submit and ⋯ under it, then the keys while typing. */
+  .cd-pane-code { position: relative; gap: 6px }
+  .cd-pane-code .cd-editwrap { flex: 1; min-height: 0; display: flex; flex-direction: column }
+  .cd-focus .cd-cm { --cd-min: 0px; --cd-max: none; --cd-h: 100%; flex: 1; min-height: 0; --cd-bg: #282c34; --cd-ink: #abb2bf; --cd-gut: #5c6370; --cd-kw: #c678dd; --cd-str: #98c379; --cd-fn: #61afef; --cd-num: #d19a66; --cd-com: #7f848e; background: #282c34; border: 1px solid #3a3f4b }
+  .cd-help, .cd-runbar > small { display: none }
+  .cd-bar { display: none }
+  .cd-bar.open { display: flex; position: absolute; top: 6px; right: 6px; z-index: 7; padding: 8px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 10px 24px rgba(0, 0, 0, .45) }
+  .cd-bar.open > span { display: none }
+  .cd-runbar { flex-wrap: nowrap; gap: 6px }
+  .cd-runbar > .btn { flex: 1; height: 40px; min-width: 0 }
+  .cd-runbar > .cd-moreb { display: inline-flex; flex: none; width: 40px; padding: 0; color: var(--ink) }
+  .cd-symkeys { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px }
+  .cd-symkeys button { height: clamp(30px, calc(var(--vv-h, 100dvh) * .075), 36px); /* shorter only where little shows above the keyboard */ padding: 0; border: 0; border-radius: 7px; background: #323842; color: var(--ink); font: 700 15px var(--fm); touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer }
+  .cd-symkeys .cd-tab { font: 700 11px var(--f) }
+  .cd-symkeys .cd-swap, .cd-symkeys .cd-swap[aria-pressed="true"] { background: #3e4451 }
+  .cd-symkeys .cd-swap[aria-pressed="true"] { color: var(--acc) }
+  .cd-symkeys button:active { background: var(--acc); color: var(--onacc) }
   .cd-focus.typing .cd-symkeys { display: grid }
-  .cd-focus.typing .sheet-body { overflow: hidden; padding-bottom: 6px }
-  .cd-focus.typing :is(.cd-solve, .cd-codebox, .cd-editwrap) { display: flex; flex-direction: column; align-items: stretch; flex: 1 1 0; min-height: 0; gap: 8px }
-  .cd-focus.typing .cd-cm { --cd-min: 0px; --cd-max: none; --cd-h: 100%; flex: 1; min-height: 0 }
-  .cd-focus.typing :is(.cd-bar, .cd-help, .cd-owninput, .cd-myrun, .cd-runbar > small, .cd-verdict, .cd-runs, .cd-codebox > .ex-note) { display: none }
+  /* Output: a tab of its own, or a sheet over the code (above Run and Submit) after a run. */
+  .cd-pane-output { overflow-y: auto; padding-bottom: 4px }
+  .cd-on-code.peek .cd-pane-output { display: flex; position: absolute; left: 0; right: 0; bottom: 48px; z-index: 6; max-height: min(66%, 460px); flex: none; padding: 8px 12px 12px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 -12px 28px rgba(0, 0, 0, .45) }
+  .cd-on-code.peek .cd-pane-output :is(.cd-owninput, .cd-myrun, .cd-nothing) { display: none }
+  .cd-on-code.peek .cd-peekbar { display: flex; gap: 6px; flex: none }
+  .cd-peekbar .btn { flex: 1 }
+  .cd-pane-output .cd-myrun { align-self: stretch }
 }
 .cd-examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px }
 .cd-examples > div, .cd-run > div { min-width: 0 }
-.cd-examples > div { background: color-mix(in srgb, var(--acc) 7%, var(--surface)); border-radius: 12px; padding: 8px 10px }
+.cd-examples > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; background: color-mix(in srgb, var(--acc) 7%, var(--surface)); border-radius: 12px; padding: 8px 10px }
+.cd-examples > div > .cd-exhead { grid-column: 1 / -1; margin-bottom: 4px; font-weight: 600 }
 .cd-examples small, .cd-run small { display: block; font-size: 11px; color: var(--mute) }
 .cd-examples pre, .cd-run pre { margin: 0 0 4px; font: 12.5px/1.45 var(--fm); white-space: pre-wrap; overflow-wrap: anywhere }
 .cd-runs { display: flex; flex-direction: column; gap: 6px }

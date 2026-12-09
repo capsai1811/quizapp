@@ -16,10 +16,13 @@ test('keys type where the cursor is, and brackets and quotes close themselves', 
   assert.equal(shown(press(at('a'), '[', ']')), 'a[]|');
 });
 
-test('the third row types what dictionaries, sets, comments and names need', () => {
-  for (const key of ['{', '}', "'", '#', '_', '/', '!', '\\']) assert.ok(KEYS[2].includes(key), key);
-  assert.equal(KEYS.length, 3);
-  assert.ok(KEYS.every((row) => row.length === 8));
+test('two sets of two rows hold every symbol the old three rows had', () => {
+  const old = ['Tab', '(', ')', ':', '"', '=', '[', ']', ',', '.', '+', '-', '*', '%', '<', '>', '{', '}', "'", '#', '_', '/', '!', '\\'];
+  const all = KEYS.flat(2);
+  for (const key of old) assert.ok(all.includes(key), key);
+  assert.equal(KEYS.length, 2);
+  assert.ok(KEYS.every((set) => set.length === 2 && set[0].length === 9 && set[1].length === 8), 'the last place in row 2 is the switch');
+  for (const set of KEYS) assert.equal(new Set(set.flat()).size, set.flat().length, 'no key twice in one set');
   assert.equal(shown(press(at('d = '), '{')), 'd = {|}');
   assert.equal(shown(press(at('d = '), "'")), "d = '|'");
   assert.equal(shown(press(at('x '), '!', '=')), 'x !=|');

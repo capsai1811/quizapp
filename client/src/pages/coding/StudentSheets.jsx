@@ -1,5 +1,5 @@
 // A student's panels: read a problem, solve one in the editor (judged on Submit), and see what was sent.
-import { ArrowRight, Check, ChevronDown, Play, RotateCcw, Send } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronRight, Code, Ellipsis, Play, RotateCcw, Send } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { API, api } from '../../api/client.js';
 import { Sheet } from '../../components/Sheet.jsx';
@@ -61,14 +61,28 @@ function Verdict({ result, item, onNext }) {
   );
 }
 
-/** Three rows of big symbol keys over a phone's keyboard. They never take the focus, so the keyboard stays up. */
+/** Two rows of symbol keys over a phone's keyboard; the last key swaps the set. None takes the focus, so the keyboard stays up. */
 function KeyRows({ onKey }) {
+  const [set, setSet] = useState(0);
+  const press = (e) => e.preventDefault();
   return (
     <div className="cd-symkeys" role="group" aria-label="Symbol keys">
-      {KEYS.flat().map((key) => (
-        <button key={key} type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => onKey(key)} aria-label={key === 'Tab' ? 'Tab, four spaces' : `Type ${key}`}>{key}</button>
+      {KEYS[set].flat().map((key, i) => (
+        <button key={`${set}${i}`} type="button" tabIndex={-1} className={key === 'Tab' ? 'cd-tab' : undefined} onMouseDown={press} onClick={() => onKey(key)} aria-label={key === 'Tab' ? 'Tab, four spaces' : `Type ${key}`}>{key}</button>
       ))}
+      <button type="button" tabIndex={-1} className="cd-swap" aria-pressed={set === 1} onMouseDown={press} onClick={() => setSet((s) => 1 - s)} aria-label={set ? 'Back to the first keys' : 'More symbols'}>⋯</button>
     </div>
+  );
+}
+
+/** Text size and Reset code: a bar on a laptop, behind ⋯ next to Submit on a phone. */
+function Tools({ setSize, onReset, canReset }) {
+  return (
+    <>
+      <button type="button" className="btn btn-soft btn-sm" onClick={() => setSize((s) => Math.max(11, s - 1))} aria-label="Smaller text">A−</button>
+      <button type="button" className="btn btn-soft btn-sm" onClick={() => setSize((s) => Math.min(22, s + 1))} aria-label="Bigger text">A+</button>
+      <button type="button" className="btn btn-soft btn-sm" disabled={!canReset} onClick={onReset}><RotateCcw aria-hidden="true" />Reset code</button>
+    </>
   );
 }
 
@@ -96,8 +110,9 @@ function useFitAboveKeyboard() {
 
 /**
  * Write Python, try it here on the examples or your own input, then Submit: the server runs every test.
- * On a phone it is a focus mode: the problem folds into a strip and, while typing, only the code, Run,
- * Submit and the symbol keys show.
+ * On a laptop the problem sits beside the code. On a phone it is a focus mode with Problem, Code and Output
+ * tabs; Run and Submit slide the results up over the code, and while typing only the code, Run, Submit and
+ * two rows of symbol keys show.
  */
 export function SolveSheet({ item, onClose, onJudged, onNext }) {
   const [code, setCode] = useState(() => readDraft(item));
@@ -110,7 +125,9 @@ export function SolveSheet({ item, onClose, onJudged, onNext }) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [typing, setTyping] = useState(false);
-  const [problem, setProblem] = useState(false);
+  const [tab, setTab] = useState('problem'); // on a phone: 'problem', 'code' or 'output'
+  const [peek, setPeek] = useState(false); // on a phone: the results sheet over the code
+  const [menu, setMenu] = useState(false); // on a phone: text size and Reset behind ⋯
   const editor = useRef(null);
   // What this page noticed since the last Submit; sent along as a hint for faculty, never trusted.
   const seen = useRef({ pastes: 0, away: 0 });
@@ -188,22 +205,47 @@ export function SolveSheet({ item, onClose, onJudged, onNext }) {
   const idle = busy || Boolean(state);
   const focus = (yes) => {
     setTyping(yes);
-    if (yes) setProblem(false);
+    if (yes) {
+      setPeek(false);
+      setMenu(false);
+    }
+  };
+  // On a phone, Run and Submit show what happened in a sheet over the code; the Output tab has all of it.
+  const show = (job) => async () => {
+    editor.current?.blur(); // the phone keyboard goes down so the results can be read
+    setPeek(true);
+    setMenu(false);
+    await job();
+  };
+  // Pressing Run or Submit keeps the focus until the click, so the keys under them do not vanish mid-tap.
+  const hold = (e) => e.preventDefault();
+  const badge = checked ? (passed === checked ? '✓' : `${checked - passed} ✗`) : now.result ? (now.result.kind === 'accepted' ? '✓' : '✗') : '';
+  const pick = (next) => {
+    setTab(next);
+    setPeek(false);
   };
   return (
-    <Sheet title={item.title} onClose={onClose} busy={busy} wide className={`cd-focus${typing ? ' typing' : ''}`}>
+    <Sheet title={item.title} onClose={onClose} busy={busy} wide className={`cd-focus cd-on-${tab}${typing ? ' typing' : ''}${peek ? ' peek' : ''}`}>
       <div className="cd-solve">
-        <div className="cd-probwrap">
-          <button type="button" className="cd-strip" aria-expanded={problem} onClick={() => setProblem((open) => !open)}>
-            <span>{item.description?.split('\n')[0] || 'The problem'}</span>
-            <small>{problem ? 'Hide' : 'Show'}<ChevronDown aria-hidden="true" /></small>
-          </button>
-          <div className={`cd-statement${problem ? ' open' : ''}`} onCopy={noCopy} onCut={noCopy} onContextMenu={(e) => e.preventDefault()}>
+        <div className="cd-tabs3" role="tablist" aria-label="Solve">
+          {[['problem', 'Problem'], ['code', 'Code'], ['output', 'Output']].map(([key, name]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => pick(key)}>
+              {name}{key === 'output' && badge && <b className={badge === '✓' ? 'ok' : 'no'}> {badge}</b>}
+            </button>
+          ))}
+        </div>
+        <section className="cd-pane cd-pane-problem" aria-label="The problem">
+          <div className="cd-statement" onCopy={noCopy} onCut={noCopy} onContextMenu={(e) => e.preventDefault()}>
+            <div className="cd-ptitle"><small>{item.xp} XP{item.testCount ? ` · ${item.testCount} tests` : ''}</small><strong>{item.title}</strong></div>
             {item.description && <p className="cd-text">{item.description}</p>}
             {item.examples.length > 0 && (
               <div className="cd-examples">
                 {item.examples.map((ex, i) => (
-                  <div key={i}><small>Example {i + 1} input</small><pre>{ex.input || '(nothing)'}</pre><small>Output</small><pre>{ex.output}</pre></div>
+                  <div key={i}>
+                    <small className="cd-exhead">Example {i + 1}</small>
+                    <div><small>Input</small><pre>{ex.input || '(nothing)'}</pre></div>
+                    <div><small>Output</small><pre>{ex.output}</pre></div>
+                  </div>
                 ))}
               </div>
             )}
@@ -214,13 +256,12 @@ export function SolveSheet({ item, onClose, onJudged, onNext }) {
                 : `Every test passed gives you ${item.xp} XP straight away. Printing your name and roll number first is fine.`}
             </p>
           </div>
-        </div>
-        <div className="cd-codebox" style={{ '--cd-size': `${size}px` }}>
-          <div className="cd-bar">
+          <button type="button" className="btn btn-primary clay cd-start" onClick={() => pick('code')}><Code aria-hidden="true" />{open ? 'Start coding' : 'See the code'}</button>
+        </section>
+        <section className="cd-pane cd-pane-code cd-codebox" aria-label="Your code" style={{ '--cd-size': `${size}px` }}>
+          <div className={`cd-bar${menu ? ' open' : ''}`}>
             <span>Python 3</span>
-            <button type="button" className="btn btn-soft btn-sm" onClick={() => setSize((s) => Math.max(11, s - 1))} aria-label="Smaller text">A−</button>
-            <button type="button" className="btn btn-soft btn-sm" onClick={() => setSize((s) => Math.min(22, s + 1))} aria-label="Bigger text">A+</button>
-            <button type="button" className="btn btn-soft btn-sm" disabled={!open || busy || !code} onClick={() => window.confirm('Clear your code and start again?') && keep('')}><RotateCcw aria-hidden="true" />Reset code</button>
+            <Tools setSize={setSize} canReset={open && !busy && Boolean(code)} onReset={() => window.confirm('Clear your code and start again?') && keep('')} />
           </div>
           <div className="cd-editwrap">
             <Suspense fallback={<div className="cd-cm cd-cm-wait">Loading the editor…</div>}>
@@ -229,14 +270,19 @@ export function SolveSheet({ item, onClose, onJudged, onNext }) {
             {notice && <p className="cd-notice" role="alert">{notice}</p>}
           </div>
           <small className="cd-help">Enter keeps the indent · brackets and quotes close themselves · Tab indents · Ctrl+/ comments a line · saved on this device as you type</small>
-          <label className="field cd-owninput">Your own input (optional)<textarea className="area neu-in cd-mono" value={mine} onChange={(e) => setMine(e.target.value)} rows={2} maxLength={2000} disabled={busy} /></label>
           <div className="tm-actions cd-runbar">
             {now.tries > 0 && <small className="ex-note">Submitted {now.tries} {now.tries === 1 ? 'time' : 'times'}</small>}
-            {item.examples.length > 0 && <button type="button" className="btn btn-soft btn-sm" disabled={idle || !code.trim()} onClick={() => run(item.examples.map((ex) => ({ input: ex.input, want: ex.output })))}><Play aria-hidden="true" />Run examples</button>}
-            <button type="button" className="btn btn-soft btn-sm cd-myrun" disabled={idle || !code.trim()} onClick={() => run([{ input: mine }])}><Play aria-hidden="true" />Run with my input</button>
-            {open && <button type="button" className="btn btn-primary clay" disabled={idle || !code.trim()} onClick={submit}><Send aria-hidden="true" />{busy ? 'Checking…' : 'Submit'}</button>}
+            {item.examples.length > 0 && <button type="button" className="btn btn-soft btn-sm" disabled={idle || !code.trim()} onMouseDown={hold} onClick={show(() => run(item.examples.map((ex) => ({ input: ex.input, want: ex.output }))))}><Play aria-hidden="true" />Run examples</button>}
+            {open && <button type="button" className="btn btn-primary clay" disabled={idle || !code.trim()} onMouseDown={hold} onClick={show(submit)}><Send aria-hidden="true" />{busy ? 'Checking…' : 'Submit'}</button>}
+            <button type="button" className="btn btn-soft btn-sm cd-moreb" aria-expanded={menu} aria-label="Text size and reset" onMouseDown={hold} onClick={() => setMenu((m) => !m)}><Ellipsis aria-hidden="true" /></button>
           </div>
           {open && <KeyRows onKey={(key) => editor.current?.type(key)} />}
+        </section>
+        <section className="cd-pane cd-pane-output" aria-label="Output">
+          <div className="cd-peekbar">
+            <button type="button" className="btn btn-soft btn-sm" onClick={() => setPeek(false)}><ChevronDown aria-hidden="true" />Keep coding</button>
+            <button type="button" className="btn btn-soft btn-sm" onClick={() => pick('output')}>Full results<ChevronRight aria-hidden="true" /></button>
+          </div>
           {state && <p className="ex-note" role="status">{state === 'loading' ? 'Starting Python (only the first time)…' : 'Running…'}</p>}
           {busy && <p className="ex-note" role="status">Running every test on the server…</p>}
           <ErrorNote>{error}</ErrorNote>
@@ -254,7 +300,10 @@ export function SolveSheet({ item, onClose, onJudged, onNext }) {
               <small className="ex-note">This ran on your device. Submit runs every test, hidden ones too, on the server.</small>
             </div>
           )}
-        </div>
+          {!runs && !now.result && !state && !busy && !error && <p className="ex-note cd-nothing">Run your code and what it printed shows here.</p>}
+          <label className="field cd-owninput">Your own input (optional)<textarea className="area neu-in cd-mono" value={mine} onChange={(e) => setMine(e.target.value)} rows={2} maxLength={2000} disabled={busy} /></label>
+          <button type="button" className="btn btn-soft btn-sm cd-myrun" disabled={idle || !code.trim()} onClick={show(() => run([{ input: mine }]))}><Play aria-hidden="true" />Run with my input</button>
+        </section>
       </div>
     </Sheet>
   );
