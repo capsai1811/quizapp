@@ -2,13 +2,16 @@
 import { useState } from 'react';
 import { RowUpload } from '../../components/RowUpload.jsx';
 import { downloadProblemTemplate, readProblemFile } from '../people/sheetFile.js';
+import { plural } from '../../components/ui.jsx';
 import { TopicChoice, topicBody } from './TopicChoice.jsx';
 
-const send = ({ row, url, title, description }) => ({ row, url, title, description });
+const send = ({ row, url, title, description, tests }) => ({ row, url, title, description, tests });
 
 const describe = (row, good) => ({
   name: good?.title || row.title || row.url || 'No title',
-  detail: good ? `${good.site} · ${good.auto ? 'checked automatically' : 'judged on test cases'}, 15 XP` : row.url || row.description.slice(0, 80),
+  detail: good
+    ? `${good.site} · ${good.auto ? 'checked automatically' : 'judged on test cases'}, 15 XP${good.hidden ? ` · ${plural(good.examples, 'example')} + ${plural(good.hidden, 'hidden test')}` : ''}`
+    : row.url || row.description.slice(0, 80),
 });
 
 export function ProblemUpload({ topics, topic = '', onClose, onAdded }) {
@@ -18,8 +21,8 @@ export function ProblemUpload({ topics, topic = '', onClose, onAdded }) {
     <RowUpload
       title="Upload problems"
       noun="problem"
-      columns="Link, Title, Description"
-      help="A row with a link needs nothing else. A row without one is your own problem and needs a title and a description. Up to 200 rows."
+      columns="Link, Title, Description, Tests"
+      help="A row with a link needs nothing else. A row without one is your own problem and needs a title and a description. Tests is optional: hidden test cases the student never sees, written as Input: and Output: lines, 20 cases in all with the examples. Up to 200 rows."
       footnote="To correct a row, change it in your file and upload again. Rows already added are not added twice."
       added="Assign them from your list."
       inputId="problem-file"

@@ -83,13 +83,14 @@ const PROBLEM_HEADINGS = {
   url: ['link', 'url', 'problemlink', 'problemurl'],
   title: ['title', 'name', 'problemname'],
   description: ['description', 'details', 'problem', 'problemtext'],
+  tests: ['tests', 'testcases', 'hiddentests', 'hiddentestcases'],
 };
 
 export async function readProblemFile(file) {
   const grid = await readGrid(file);
   const at = positions(grid, PROBLEM_HEADINGS);
   if (at.url < 0 && at.title < 0) throw new Error('The first row must have headings, including Link or Title');
-  const rows = dataRows(grid, at).map((row) => ({ url: '', title: '', description: '', ...row }));
+  const rows = dataRows(grid, at).map((row) => ({ url: '', title: '', description: '', tests: '', ...row }));
   if (!rows.length) throw new Error('The file has headings but no problems');
   if (rows.length > 200) throw new Error('Upload at most 200 problems at a time');
   return rows;
@@ -97,8 +98,16 @@ export async function readProblemFile(file) {
 
 export const downloadProblemTemplate = () =>
   download(
-    [['Link', 'Title', 'Description'], ['https://leetcode.com/problems/two-sum/', '', ''], ['', 'Even or odd', 'Read a number and print Even or Odd.']],
-    [42, 28, 60], 'Problems', 'problems-template.xlsx',
+    [
+      ['Link', 'Title', 'Description', 'Tests'],
+      ['https://leetcode.com/problems/two-sum/', '', '', ''],
+      [
+        '', 'Even or odd',
+        'Read a number and print Even or Odd.\n\nExample 1\nInput:\n7\nOutput:\nOdd',
+        'Input:\n10\nOutput:\nEven\n\nInput:\n0\nOutput:\nEven',
+      ],
+    ],
+    [42, 28, 60, 40], 'Problems', 'problems-template.xlsx',
   );
 
 export async function readQuestionFile(file) {

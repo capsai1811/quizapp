@@ -60,16 +60,25 @@ export function codeKey(code) {
 }
 
 const LABEL = /^\s*(?:sample |example |expected )?(input|output)\s*\d*\s*:?\s*/i;
-/** "Input: 7 / Output: Odd" pairs written in a problem's text, as test cases. */
-export function examplesIn(text) {
+/**
+ * "Input: 7 / Output: Odd" pairs written in a text, as { tests, error }. `error` names the first case that is
+ * not a whole pair ("case 2: the output is missing"); a problem's own text is read leniently and ignores it.
+ */
+export function pairsIn(text) {
   const tests = [];
   let at = null; // { kind, lines }
   let input = null;
+  let error = null;
+  const broken = (what) => { error ??= `case ${tests.length + 1}: the ${what} is missing`; };
   const close = () => {
     if (!at) return;
     const body = at.kind === 'input' ? at.lines.join('\n').trim() : shaped(at.lines.join('\n'));
-    if (at.kind === 'input') input = body;
-    else if (input !== null && body) {
+    if (at.kind === 'input') {
+      if (input !== null) broken('output');
+      input = body;
+    } else if (input === null) broken('input');
+    else if (!body) broken('output');
+    else {
       tests.push({ input, output: body });
       input = null;
     }
@@ -84,8 +93,12 @@ export function examplesIn(text) {
     else if (at) close();
   }
   close();
-  return tests.slice(0, TESTS_MAX);
+  if (input !== null) broken('output');
+  return { tests, error };
 }
+
+/** The examples written in a problem's text, as test cases. */
+export const examplesIn = (text) => pairsIn(text).tests.slice(0, TESTS_MAX);
 
 /** The tests a problem is checked on: its own, or for a written problem the examples in its text. */
 export function testsOf(problem) {

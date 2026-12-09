@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { createApp } from '../src/app.js';
 import { createCodeforces } from '../src/modules/coding/codeforces.js';
-import { codeKey, examplesIn, judge, readTests, runPython, testsKey, testsOf } from '../src/modules/coding/autocheck.js';
+import { codeKey, examplesIn, judge, pairsIn, readTests, runPython, testsKey, testsOf } from '../src/modules/coding/autocheck.js';
 import { codeforcesKey, handle, isLate, readProblemLink, solvedFrom } from '../src/modules/coding/rules.js';
 import { addUser, post, setup, signedIn } from './helpers.js';
 
@@ -501,6 +501,57 @@ describe('screenshot proof', () => {
     assert.equal(list[0].assigned, 0);
     assert.equal((await upload(rows, false)).body.created, 0, 'the same file again adds nothing');
     for (const problem of list.slice(0, 3)) await remove(faculty, `/api/coding/problems/${problem.id}`);
+  });
+
+  test('a Tests column in the file adds hidden test cases, read and checked on the server', async () => {
+    assert.deepEqual(pairsIn('Input:\n10\nOutput:\nEven\n\nInput:\n\nOutput:\n  *\n ***'), {
+      tests: [{ input: '10', output: 'Even' }, { input: '', output: '  *\n ***' }], error: null });
+    assert.equal(pairsIn('Input: 1\nOutput: 1\n\nInput: 2').error, 'case 2: the output is missing');
+    assert.equal(pairsIn('Input: 1\nOutput:\n').error, 'case 1: the output is missing');
+    assert.equal(pairsIn('Output: 1').error, 'case 1: the input is missing');
+    assert.equal(examplesIn('Input: 1\nInput: 2\nOutput: x').length, 1, 'a problem’s own text is read leniently');
+
+    const upload = (rows, dryRun) => post(faculty, '/api/coding/problems/upload', { rows, dryRun });
+    const description = 'Read a number and print Even or Odd.\n\nExample 1\nInput:\n7\nOutput:\nOdd';
+    const rows = [
+      { row: 2, title: 'Even or odd (file)', description, tests: 'Input:\n10\nOutput:\nEven\n\nInput:\n0\nOutput:\nEven\n\nInput:\n-3\nOutput:\nOdd' },
+      { row: 3, title: 'Silent (file)', description: 'Print Big for a number over 9.\n\nExample 1\nInput:\n12\nOutput:\nBig', tests: 'Input:\n4\nOutput:\n(nothing is printed)' },
+      { row: 4, title: 'Missing output (file)', description, tests: 'Input:\n10\nOutput:\nEven\n\nInput:\n5' },
+      { row: 5, title: 'Missing input (file)', description, tests: 'Output:\nEven' },
+      { row: 6, title: 'Not cases (file)', description, tests: 'just some words' },
+      { row: 7, url: 'codeforces.com/problemset/problem/231/A', tests: 'Input:\n1\nOutput:\n1' },
+      { row: 8, title: 'Too many (file)', description, tests: Array.from({ length: 20 }, (_, i) => `Input:\n${i}\nOutput:\n${i}`).join('\n\n') },
+      { row: 9, title: 'No tests cell (file)', description },
+    ];
+    const checked = (await upload(rows, true)).body;
+    assert.deepEqual(checked.ready.map((r) => [r.row, r.examples, r.hidden]), [[2, 1, 3], [3, 1, 1], [9, 0, 0]]);
+    assert.deepEqual(checked.skipped.map((r) => r.row), [4, 5, 6, 7, 8]);
+    assert.match(checked.skipped[0].reason, /^Tests, case 2: the output is missing/);
+    assert.match(checked.skipped[1].reason, /^Tests, case 1: the input is missing/);
+    assert.match(checked.skipped[2].reason, /Input: and Output: lines/);
+    assert.match(checked.skipped[3].reason, /Codeforces problems are checked on Codeforces/);
+    assert.match(checked.skipped[4].reason, /at most 20/);
+
+    assert.equal((await upload(rows, false)).body.created, 3);
+    const stored = async (title) => {
+      const [[row]] = await db.query('SELECT id, tests FROM coding_problems WHERE title = ?', [title]);
+      return { id: row.id, tests: typeof row.tests === 'string' ? JSON.parse(row.tests) : row.tests };
+    };
+    const even = await stored('Even or odd (file)');
+    assert.deepEqual(even.tests, [
+      { input: '7', output: 'Odd', example: true }, { input: '10', output: 'Even', example: false },
+      { input: '0', output: 'Even', example: false }, { input: '-3', output: 'Odd', example: false },
+    ]);
+    assert.equal((await stored('Silent (file)')).tests[1].output, '(nothing is printed)');
+    assert.equal((await stored('No tests cell (file)')).tests, null, 'no Tests cell, no stored cases: the examples in the text are used');
+
+    // A student is shown the example and told how many tests there are, never the hidden ones.
+    await assign(even.id, { to: 'students', studentIds: [ids.STU001] });
+    const seen = item(await practice('STU001'), even.id);
+    assert.equal(seen.testCount, 4);
+    assert.deepEqual(seen.examples, [{ input: '7', output: 'Odd' }]);
+    assert.ok(!JSON.stringify(seen).includes('-3'));
+    for (const title of ['Even or odd (file)', 'Silent (file)', 'No tests cell (file)']) await remove(faculty, `/api/coding/problems/${(await stored(title)).id}`);
   });
 
   test('problems are kept under topics; new ones reach those who have the topic', async () => {

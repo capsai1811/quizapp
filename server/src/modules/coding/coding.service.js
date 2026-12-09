@@ -4,7 +4,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { HttpError } from '../../lib/httpError.js';
 import { fromJson, isDuplicate, withTransaction } from '../../lib/sql.js';
-import { examplesOf, readTests, testsOf, verdict } from './autocheck.js';
+import { examplesIn, examplesOf, pairsIn, readTests, testsOf, verdict } from './autocheck.js';
 import * as v from '../../lib/validate.js';
 import { sectionLabel } from '../classes/placement.js';
 import { dayOf } from '../rewards/rules.js';
@@ -198,6 +198,22 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
     const title = v.text(body?.title, 'Title', { max: 160, required: !linked }) ?? link.title;
     const description = readDescription(body?.description, { required: !linked });
     return { ...link, title, description, tests: readTests(body?.tests) };
+  }
+
+  /**
+   * A row of an uploaded file: its Tests cell, written as Input and Output lines, becomes the hidden test cases,
+   * after the examples written in its description. Read here, not in the browser.
+   */
+  function readRow(row) {
+    const problem = readProblem({ ...row, tests: undefined });
+    const text = typeof row.tests === 'string' ? row.tests.trim() : '';
+    if (!text) return problem;
+    if (problem.platform === 'codeforces') throw v.bad('Tests: Codeforces problems are checked on Codeforces');
+    const { tests, error } = pairsIn(text);
+    if (error) throw v.bad(`Tests, ${error}`);
+    if (!tests.length) throw v.bad('Tests: write each case as Input: and Output: lines');
+    const examples = examplesIn(problem.description).map((test) => ({ ...test, example: true }));
+    return { ...problem, tests: readTests([...examples, ...tests.map((test) => ({ ...test, example: false }))]) };
   }
 
   // Whole seconds, as Codeforces gives them. The database would otherwise round up,
@@ -452,7 +468,7 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
       for (const given of rows) {
         const row = v.id(given?.row, 'Row');
         try {
-          const problem = readProblem(given);
+          const problem = readRow(given);
           const own = problem.platform === 'own';
           const mark = own ? `title:${titleKey(problem.title)}` : problem.key;
           if (own ? written.has(titleKey(problem.title)) : keys.has(problem.key)) {
@@ -470,6 +486,7 @@ export function codingService({ db, model, codeforces, proof, timeZone }) {
       }
       const view = ready.map(({ row, problem }) => ({
         row, title: problem.title, url: problem.url, site: platformName(problem), auto: problem.platform === 'codeforces',
+        examples: problem.tests?.filter((test) => test.example).length ?? 0, hidden: problem.tests?.filter((test) => !test.example).length ?? 0,
       }));
       if (body.dryRun === true) return { created: 0, ready: view, skipped };
       try {
