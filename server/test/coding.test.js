@@ -906,7 +906,11 @@ describe('the auto-check and custom XP', () => {
     const sql = readFileSync(new URL('../src/db/migrations/018_hidden_tests.sql', import.meta.url), 'utf8').replace(/^--.*\n/gm, '');
     const statements = sql.split(/;\r?\n/).map((part) => part.trim()).filter(Boolean);
     assert.equal(statements.length, 80);
-    const guarded = /^UPDATE coding_problems SET tests = ('.*')\r?\n {2}WHERE platform = 'own' AND problem_key = 'own:[0-9a-f]{24}' AND tests IS NULL AND MD5\(description\) = '[0-9a-f]{32}'$/;
+    const guarded = /^UPDATE coding_problems SET tests = ('.*')\r?\n {2}WHERE platform = 'own' AND problem_key = 'own:[0-9a-f]{24}' AND tests IS NULL AND SHA2\(description, 256\) = '[0-9a-f]{64}'$/;
+    // MD5() is gone from newer MySQL; SHA2 must hash the text as Node does, so the guards match.
+    const text = 'Read a number. If it is ≥ 3, print "Yes".\n\nUse only if.';
+    const [[{ hash }]] = await db.query('SELECT SHA2(?, 256) AS hash', [text]);
+    assert.equal(hash, createHash('sha256').update(text, 'utf8').digest('hex'));
     for (const statement of statements) {
       assert.match(statement, guarded);
       const [[row]] = await db.query(`SELECT ${statement.match(guarded)[1]} AS tests`);
