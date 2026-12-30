@@ -41,4 +41,6 @@ Browsers allow the camera only over HTTPS (or on localhost). The Railway domain 
 
 Without a volume, uploaded files are lost at every redeploy. The Backup page in the app downloads the database and files as one zip and restores it; download one before a redeploy.
 
+**Daily copy on your own computer:** set `BACKUP_TOKEN` on the app service (`${{secret(48)}}`), paste the same value into `backup-key.txt` in a folder on your computer, and run `node deploy/pull-backup.mjs https://<site> <that folder>` every day (Windows Task Scheduler). It keeps `quiz-backup-latest.zip` and `quiz-backup-previous.zip`; a failed download changes neither. Each download counts as Railway outbound traffic.
+
 Team files and coding screenshots are in `FILE_DIR`, and need a volume just as photos do. `node deploy/backup.mjs` (see README.md) needs `mysqldump` on the app service and somewhere off the service to keep the result; neither has been set up or tried on Railway.

@@ -54,6 +54,10 @@ export function loadConfig(env = process.env) {
   const jwtSecret = env.JWT_SECRET || '';
   if (jwtSecret.length < 32) throw new Error('JWT_SECRET must be at least 32 characters');
 
+  // Lets a computer download daily backups without signing in. Empty: that download is off.
+  const backupToken = env.BACKUP_TOKEN || '';
+  if (backupToken && backupToken.length < 32) throw new Error('BACKUP_TOKEN must be at least 32 characters');
+
   const defaultPassword = env.DEFAULT_PASSWORD || '';
   if (defaultPassword && passwordProblem(defaultPassword)) {
     throw new Error(`DEFAULT_PASSWORD is not acceptable: ${passwordProblem(defaultPassword)}`);
@@ -68,6 +72,7 @@ export function loadConfig(env = process.env) {
     databaseUrl,
     jwtSecret,
     defaultPassword,
+    backupToken,
     trustProxy: Number(env.TRUST_PROXY ?? (production ? 1 : 0)),
     dbConnections: Number(env.DB_CONNECTIONS) || 6,
     photoDir: folderOf(env, 'PHOTO_DIR', 'photos'),

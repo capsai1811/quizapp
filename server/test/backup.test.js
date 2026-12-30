@@ -8,6 +8,7 @@ import { after, before, describe, test } from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import mysql from 'mysql2/promise';
 import request from 'supertest';
+import { createApp } from '../src/app.js';
 import { dataStatements } from '../src/modules/backup/format.js';
 import { addUser, post, setup, signedIn } from './helpers.js';
 
@@ -220,6 +221,21 @@ describe('backup and restore', () => {
     // The student's own visit is noted in the database; take the picture again.
     original = await snapshot(main.url);
     zip = await download(faculty);
+  });
+
+  test('a computer with the backup key can download it without signing in; nobody else can', async () => {
+    assert.equal((await request(main.app).get('/api/backup-pull')).status, 404, 'off when no key is set');
+    const key = 'pull-key-0123456789-abcdefghijklmnopqrstuv';
+    const keyed = createApp({ config: { ...main.config, backupToken: key }, db: main.db });
+    assert.equal((await request(keyed).get('/api/backup-pull')).status, 401);
+    assert.equal((await request(keyed).get('/api/backup-pull').set('Authorization', `Bearer ${key}x`)).status, 401);
+    const res = await request(keyed).get('/api/backup-pull?photos=1').set('Authorization', `Bearer ${key}`).buffer(true).parse(binary);
+    assert.equal(res.status, 200);
+    const pulled = JSON.parse(strFromU8(unzipSync(res.body)['manifest.json']));
+    const signedInCopy = JSON.parse(strFromU8(unzipSync(zip)['manifest.json']));
+    assert.deepEqual(pulled.tables.map((t) => [t.name, t.rows]), signedInCopy.tables.map((t) => [t.name, t.rows]));
+    assert.deepEqual(pulled.files, signedInCopy.files);
+    original = await snapshot(main.url);
   });
 
   test('nothing happens without a check and the typed word', async () => {

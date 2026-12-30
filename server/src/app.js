@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { authMiddleware } from './middleware/auth.js';
 import { errorHandler, notFound } from './middleware/errors.js';
+import { HttpError } from './lib/httpError.js';
 import { moved } from './middleware/moved.js';
 import { noStore, requireAppHeader, securityHeaders } from './middleware/security.js';
 import { proctorAssets } from './middleware/proctorAssets.js';
@@ -149,6 +151,7 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
   app.locals.checkCodeforces = coding.sweep;
   const learning = learningService({ config, db, model: learnModel, teams: teamModel, store: fileStore(config.fileDir), access, coding, codingModel: codeModel });
   const teams = teamsService({ config, db, model: teamModel, access, learning, learningModel: learnModel });
+  const backups = backupService({ config, db, sessions });
   const routers = {
     teams: teamRoutes(teams),
     'my-team': myTeamRoutes(teams),
@@ -166,9 +169,23 @@ export function createApp({ config, db, codeforces = createCodeforces({ base: co
     students: accountRoutes({ role: 'student', model: accounts, service: people, erased }),
     faculty: accountRoutes({ role: 'faculty', model: accounts, service: people, erased }),
     subjects: subjectRoutes(db),
-    backup: backupRoutes({ backup: backupService({ config, db, sessions }), sessions }),
+    backup: backupRoutes({ backup: backups, sessions }),
     classes: classesRoutes(classesService({ db, model: classesModel(db), sessions })),
   };
+  // A computer that keeps daily copies: no sign-in, only the BACKUP_TOKEN key. Off when it is not set.
+  const pullLimit = rateLimit({ windowMs: 60 * 60_000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'rate_limited', message: 'Too many backup downloads' } });
+  const digest = (text) => createHash('sha256').update(String(text)).digest();
+  api.get('/backup-pull', pullLimit, async (req, res) => {
+    if (!config.backupToken) throw new HttpError(404, 'not_found', 'Not found');
+    const given = /^Bearer (.+)$/.exec(req.get('authorization') || '')?.[1];
+    if (!given || !timingSafeEqual(digest(given), digest(config.backupToken))) throw new HttpError(401, 'bad_key', 'Wrong backup key');
+    try {
+      await backups.download({ id: null }, req.query, res);
+    } catch (error) {
+      if (res.headersSent) res.destroy(error);
+      else throw error;
+    }
+  });
   api.use('/leaderboard', requireSession, requirePasswordSet, perUser, leaderboardRoutes(rewards, requireRole), notFound);
   api.use('/workspace', requireSession, requirePasswordSet, perUser, workspaceRoutes(teams, learning), notFound);
   for (const [role, areas] of [['faculty', FACULTY_AREAS], ['student', STUDENT_AREAS]]) {
